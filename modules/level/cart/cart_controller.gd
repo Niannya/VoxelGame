@@ -20,13 +20,17 @@ signal cart_moved(z: float)
 @export var track_path: NodePath
 @export var state_path: NodePath
 
-## 行进速度（格/秒）。需求案首测 1 格/秒。
-@export var speed: float = 1.0
-## 车体半宽 / 半深（格），玩家侧站台判定也读它。
-@export var deck_half_width: float = 1.4
-@export var deck_half_depth: float = 1.8
-## 通行高度（格）：车身扫过的高度范围。
-@export var clearance_height: float = 1.45
+## 行进速度（米/秒）。与现有玩法一致：2.2。
+@export var speed: float = 2.2
+## 车体半宽 / 半深（米）。首测 6 米宽 × 9 米长；玩家侧站台判定也读它。
+@export var deck_half_width: float = 3.0
+@export var deck_half_depth: float = 4.5
+## 停在矿前面留出的空档（米）：宁可停早一格，不贴着矿面。
+@export var stop_gap: float = 1.0
+## 通行高度（米）：车身扫过的高度范围。
+@export var clearance_height: float = 1.95
+## 车身下方多少米也算车身（避免卡进地板）。
+@export var body_below: float = 0.95
 ## 是否要求轨道就绪（接入 L03 后开）。
 @export var require_track: bool = true
 ## 是否把 LevelState 的里程原点绑到自己的出生位置（开局调一次）。
@@ -56,6 +60,28 @@ func blocking_cells() -> Array:
 	return _blocking.duplicate()
 
 
+## 车尾（+Z 一侧）的世界坐标：L03 判断"这格旧轨能不能拆"用它。
+func tail_z() -> float:
+	return global_position.z + deck_half_depth
+
+
+## 下潜过渡：停住，直到新一层就绪。
+func pause_for_descent() -> void:
+	if stop_reason == StopReason.DESCEND:
+		return
+	stop_reason = StopReason.DESCEND
+	_blocking = []
+	cart_blocked.emit(StopReason.DESCEND)
+
+
+## 新一层就绪，恢复行驶。
+func resume_after_descent() -> void:
+	if stop_reason != StopReason.DESCEND:
+		return
+	stop_reason = StopReason.NONE
+	cart_resumed.emit()
+
+
 func current_reason_text() -> String:
 	match stop_reason:
 		StopReason.ROCK:
@@ -73,14 +99,17 @@ func current_reason_text() -> String:
 func _physics_process(delta: float) -> void:
 	if _grid == null:
 		return
+	# 下潜过渡期间完全停住，等上层把新一层铺好再恢复
+	if stop_reason == StopReason.DESCEND:
+		return
 
 	var step := speed * delta
 	var next := global_position + Vector3(0, 0, -step)
 	var reason := _check_ahead(next)
 
 	if reason != StopReason.NONE:
-		_blocking = _grid.solid_cells_in(next, deck_half_width, deck_half_depth,
-			next.y + 0.05, next.y + clearance_height)
+		_blocking = _grid.solid_cells_in(next, deck_half_width, deck_half_depth + stop_gap,
+			next.y - body_below, next.y + clearance_height)
 		if reason != stop_reason:
 			stop_reason = reason
 			cart_blocked.emit(reason)
@@ -96,10 +125,16 @@ func _physics_process(delta: float) -> void:
 
 
 func _check_ahead(next: Vector3) -> StopReason:
-	var solid := _grid.solid_cells_in(next, deck_half_width, deck_half_depth,
-		next.y + 0.05, next.y + clearance_height)
+	var solid := _grid.solid_cells_in(next, deck_half_width, deck_half_depth + stop_gap,
+		next.y - body_below, next.y + clearance_height)
 	if not solid.is_empty():
-		return StopReason.ROCK
+		# 全是落石 = 坍塌堵路；混着岩块就按未清岩报
+		var only_debris := true
+		for c in solid:
+			if _grid.block_id_at(c) != &"debris":
+				only_debris = false
+				break
+		return StopReason.DEBRIS if only_debris else StopReason.ROCK
 
 	if require_track and _track != null:
 		if not _track.is_track_ready(next, deck_half_width, deck_half_depth):

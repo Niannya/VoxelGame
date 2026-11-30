@@ -10,6 +10,11 @@ extends Node
 
 signal track_placed(cell: Vector3i)
 signal track_reclaimed(cell: Vector3i)
+## 拆轨产木（L03）：每格 2 根，交给材料口袋自动合成柱。
+signal wood_gained(amount: int)
+
+## 每拆一格轨道产出的木头数。
+@export var wood_per_cell: int = 2
 
 @export var grid_path: NodePath
 ## 主路半宽（格）：只有 |x| <= 该值的格子算"矿车线路"。
@@ -18,11 +23,12 @@ signal track_reclaimed(cell: Vector3i)
 @export var build_delay: float = 0.25
 ## 开局是否给起始空腔铺好旧轨（L03 的"车尾预留可回收旧轨"）。
 @export var seed_initial_route: bool = true
-## 起始空腔的 z 范围（含端点）。
-@export var initial_route_z_min: int = 0
-@export var initial_route_z_max: int = 6
+## 起始空腔的 z 范围（含端点）。要盖住矿车整个车身，否则一开局就报"轨道未就绪"。
+@export var initial_route_z_min: int = -12
+@export var initial_route_z_max: int = 10
 
 var _grid: LevelVoxelGrid
+var _cell_size: Vector3 = Vector3(2.0, 1.0, 1.0)
 var _tracks: Dictionary = {}   # Vector3i -> true
 var _pending: Dictionary = {}  # Vector3i -> 剩余秒数
 
@@ -32,6 +38,7 @@ func _ready() -> void:
 	if _grid == null:
 		push_warning("LevelTrackService: 找不到 grid_path")
 		return
+	_cell_size = _grid.cell_size
 	_grid.cell_cleared.connect(_on_cell_cleared)
 	if seed_initial_route:
 		_seed_initial()
@@ -61,26 +68,48 @@ func place_track(cell: Vector3i) -> void:
 	track_placed.emit(cell)
 
 
-## L04 通行判定：车身覆盖的每一列在 y≈0 都要有轨。
+## L04 通行判定：车身覆盖的每一列在 y≈0 都要有轨。参数是世界坐标/米。
 func is_track_ready(center: Vector3, half_w: float, half_d: float) -> bool:
-	for i in _span(center.x - half_w, center.x + half_w):
-		for k in _span(center.z - half_d, center.z + half_d):
+	for i in _span(0, center.x - half_w, center.x + half_w):
+		for k in _span(2, center.z - half_d, center.z + half_d):
 			if not _tracks.has(Vector3i(i, 0, k)):
 				return false
 	return true
 
 
-## 车尾整个通过后才能拆；返回是否成功。
+## 车尾整个通过后才能拆；返回是否成功。成功时产出木头。
 func reclaim(cell: Vector3i) -> bool:
 	if not _tracks.has(cell):
 		return false
 	_tracks.erase(cell)
 	track_reclaimed.emit(cell)
+	if wood_per_cell > 0:
+		wood_gained.emit(wood_per_cell)
 	return true
+
+
+## 某格现在能不能拆（车尾已过、且还没拆过）。
+func is_reclaimable(cell: Vector3i, cart_back_z: float) -> bool:
+	if not _tracks.has(cell):
+		return false
+	# 车尾（+Z 一侧）必须已经越过这一格
+	return cart_back_z < float(cell.z) * _cell_size.z
 
 
 func track_count() -> int:
 	return _tracks.size()
+
+
+## 所有已铺轨的格子（L04 车尾回收要遍历）。
+func tracked_cells() -> Array:
+	return _tracks.keys()
+
+
+## 在指定 z 区间补铺旧轨（换层后调用）。
+func seed_route(z_from: int, z_to: int) -> void:
+	for z in range(z_from, z_to + 1):
+		for x in range(-route_half_width_cells, route_half_width_cells + 1):
+			place_track(Vector3i(x, 0, z))
 
 
 func _seed_initial() -> void:
@@ -100,8 +129,9 @@ func _on_cell_cleared(cell: Vector3i) -> void:
 		_pending[cell] = build_delay
 
 
-func _span(a: float, b: float) -> Array[int]:
+func _span(axis: int, a: float, b: float) -> Array[int]:
+	var s: float = _cell_size[axis]
 	var out: Array[int] = []
-	for v in range(floori(a + 0.5), floori(b - 0.0001 + 0.5) + 1):
+	for v in range(floori(a / s + 0.5), floori(b / s - 0.0001 + 0.5) + 1):
 		out.append(v)
 	return out

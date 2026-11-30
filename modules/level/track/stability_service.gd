@@ -18,6 +18,8 @@ signal segment_collapsed(segment: int)
 @export var segment_length: int = 5
 @export var max_value: float = 100.0
 @export var critical_threshold: float = 30.0
+## 一次坍塌压几格落石。
+@export var debris_per_collapse: int = 6
 
 var _grid: LevelVoxelGrid
 var _state: LevelState
@@ -104,7 +106,27 @@ func _process(delta: float) -> void:
 			segment_critical.emit(segment, value)
 		if value <= 0.0:
 			s["collapsed"] = true
+			_collapse(segment)
 			segment_collapsed.emit(segment)
+
+
+## 局部坍塌：在本段已挖空的通路里压几格落石，矿车会被挡住（L04 报 DEBRIS）。
+func _collapse(segment: int) -> void:
+	if _grid == null:
+		return
+	var placed := 0
+	var depth_now: int = _depth_now()
+	var z_from := segment * maxi(segment_length, 1)
+	for dz in range(0, segment_length):
+		for x in range(-1, 2):
+			for y in range(0, 2):
+				if placed >= debris_per_collapse:
+					return
+				var cell := Vector3i(x, y, z_from + dz)
+				if _grid.has_block(cell):
+					continue
+				_grid.set_cell(cell, &"debris", depth_now)
+				placed += 1
 
 
 func _on_cell_cleared(cell: Vector3i) -> void:

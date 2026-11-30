@@ -19,6 +19,14 @@ func _ready() -> void:
 	_test_cart_reasons()
 	_test_spawner()
 	_test_economy()
+	_test_floor_and_rooms()
+	_test_reclaim_and_pillar()
+	_test_collapse_debris()
+	_test_monster_runtime()
+	_test_furnace_events()
+	_test_merchant_shelf()
+	_test_event_router()
+	await _test_descent_and_reclaim()
 	await _test_sandbox_scene()
 
 	if _failures.is_empty():
@@ -104,6 +112,16 @@ func _test_mining() -> void:
 	var again: Array = grid.apply_mining([cell], power, null)
 	_expect(again.is_empty(), "空格再挖不应有结果")
 
+	# 兼容 P04 的单格入口：返回形状应与 voxel_world.apply_mining_work 一致
+	var c2 := Vector3i(3, 0, 0)
+	grid.set_cell(c2, &"stone_a", 1)
+	var half: Dictionary = grid.apply_mining_work(c2, 0.3)
+	_expect(bool(half["accepted"]) and not bool(half["broken"]), "0.3 的 work 不应挖穿")
+	_expect(absf(float(half["progress"]) - 0.3) < 0.01,
+		"进度应为 0.3，实际 %.2f" % float(half["progress"]))
+	var full: Dictionary = grid.apply_mining_work(c2, 0.8)
+	_expect(bool(full["broken"]), "补满后应挖穿")
+
 	# 多格一挥：逐格独立结算
 	var cell_a := Vector3i(1, 0, 0)
 	var cell_b := Vector3i(2, 0, 0)
@@ -157,6 +175,8 @@ func _test_cart_reasons() -> void:
 	var grid := LevelVoxelGrid.new()
 	grid.auto_generate = false
 	add_child(grid)
+
+	# 用格心坐标放方块：一格 2×1×1 米，格 (0,0,0) 盖住原点附近
 	grid.set_cell(Vector3i(0, 0, 0), &"stone_a", 1)
 
 	var cart := LevelCartController.new()
@@ -165,6 +185,10 @@ func _test_cart_reasons() -> void:
 	var reason: int = cart._check_ahead(Vector3(0, 0, 0))
 	_expect(reason == LevelCartController.StopReason.ROCK,
 		"前方有方块应报 ROCK，实际 %d" % reason)
+
+	# 车身 6 米宽，格心距原点 2 米处仍会被扫到；挪到 20 米外才真的空
+	reason = cart._check_ahead(Vector3(0, 0, -20))
+	_expect(reason == LevelCartController.StopReason.NONE, "远处空场应可通行")
 
 	grid.clear_cell(Vector3i(0, 0, 0))
 	reason = cart._check_ahead(Vector3(0, 0, 0))
@@ -213,6 +237,277 @@ func _test_economy() -> void:
 	eco.queue_free()
 
 
+# ---------------------------------------------------------------- L02 长矿道 + 房间
+
+func _test_floor_and_rooms() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var state := LevelState.new()
+	state.name = "LevelState"
+	holder.add_child(state)
+	var grid := LevelVoxelGrid.new()
+	grid.name = "Grid"
+	holder.add_child(grid)   # _ready 会用默认生成器生成第 1 层
+
+	# 第 1 层长度 = 50 格：z 从 6 一直到 -43
+	_expect(grid.has_block(Vector3i(0, 0, -43)), "第 1 层应铺到 z=-43（50 格）")
+	_expect(not grid.has_block(Vector3i(0, 0, -44)), "第 1 层不应超过 50 格")
+
+	# 房间
+	var rooms: Array = grid.rooms()
+	_expect(rooms.size() == 2, "第 1 层应预留 2 个房间，实际 %d" % rooms.size())
+	if rooms.is_empty():
+		holder.queue_free()
+		return
+
+	var room: Dictionary = rooms[0]
+	_expect(int(room["x_max"]) - int(room["x_min"]) + 1 == 9, "房间应为 9 格宽")
+	var inside := Vector3i(int(room["x_min"]) + 1, 1, int(room["z_max"]))
+	_expect(grid.has_block(inside), "房间内部应该填满矿")
+	_expect(grid.room_id_at(inside) == StringName(room["id"]), "房间格应带 room_id")
+
+	# 入口封死，挖开后才算显现
+	var revealed := [0]
+	grid.room_revealed.connect(func(_r: Dictionary) -> void: revealed[0] += 1)
+	for i in range(int(room["x_min"]), int(room["x_max"]) + 1):
+		for j in range(0, 3):
+			grid.clear_cell(Vector3i(i, j, int(room["z_max"]) + 1))
+	_expect(revealed[0] >= 1, "入口挖空后应发 room_revealed")
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L03 拆轨产木 → 合成柱
+
+func _test_reclaim_and_pillar() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var grid := LevelVoxelGrid.new()
+	grid.name = "Grid"
+	grid.auto_generate = false
+	holder.add_child(grid)
+
+	var track := LevelTrackService.new()
+	track.name = "Track"
+	track.grid_path = NodePath("../Grid")
+	track.build_delay = 0.0
+	track.seed_initial_route = false
+	holder.add_child(track)
+
+	var pouch := LevelResourcePouch.new()
+	holder.add_child(pouch)
+	track.wood_gained.connect(pouch.add_wood)
+
+	grid.set_cell(Vector3i(0, 0, 0), &"stone_a", 1)
+	grid.apply_mining([Vector3i(0, 0, 0)], {&"default": 9.0}, null)
+	_expect(track.track_count() == 1, "清岩后应铺 1 格轨道")
+
+	# 拆 2 格轨道 = 4 根木头 = 1 根柱 + 1 根余料
+	grid.set_cell(Vector3i(0, 0, -1), &"stone_a", 1)
+	grid.apply_mining([Vector3i(0, 0, -1)], {&"default": 9.0}, null)
+	track.reclaim(Vector3i(0, 0, 0))
+	track.reclaim(Vector3i(0, 0, -1))
+	_expect(pouch.wood == 1, "拆 2 格后应剩 1 根木头，实际 %d" % pouch.wood)
+	_expect(pouch.pillars == 1, "3 木应自动合成 1 根柱，实际 %d" % pouch.pillars)
+	_expect(pouch.take_pillar(), "应能取出成品柱")
+	_expect(not pouch.take_pillar(), "柱子用完后不能再取")
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L03 坍塌 → 落石挡路
+
+func _test_collapse_debris() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var grid := LevelVoxelGrid.new()
+	grid.name = "Grid"
+	grid.auto_generate = false
+	holder.add_child(grid)
+
+	var stability := LevelStabilityService.new()
+	stability.name = "Stability"
+	stability.grid_path = NodePath("../Grid")
+	holder.add_child(stability)
+
+	# 在 0 段清开一格 → 激活该段；然后强制跑到坍塌
+	grid.set_cell(Vector3i(0, 0, 0), &"stone_a", 1)
+	grid.apply_mining([Vector3i(0, 0, 0)], {&"default": 9.0}, null)
+	_expect(stability.is_active(0), "清开主路格应激活 0 段")
+
+	var collapsed := [0]
+	stability.segment_collapsed.connect(func(_s: int) -> void: collapsed[0] += 1)
+	stability._process(100.0)
+	_expect(collapsed[0] == 1, "稳定度归零应发 segment_collapsed")
+
+	# 坍塌应在通路里压出落石
+	var debris := 0
+	for c in grid.cell_positions():
+		if grid.block_id_at(c) == &"debris":
+			debris += 1
+	_expect(debris > 0, "坍塌后应压出落石，实际 %d 格" % debris)
+
+	# 矿车遇到落石应报 DEBRIS，而不是 ROCK
+	var cart := LevelCartController.new()
+	cart._grid = grid
+	cart.require_track = false
+	var reason: int = cart._check_ahead(Vector3(0, 0, 2))
+	_expect(reason == LevelCartController.StopReason.DEBRIS,
+		"落石挡路应报 DEBRIS，实际 %d" % reason)
+	cart.free()
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L05 丧尸运行时
+
+func _test_monster_runtime() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var state := LevelState.new()
+	state.name = "LevelState"
+	holder.add_child(state)
+	var cart := Node3D.new()
+	cart.name = "Cart"
+	cart.position = Vector3(0, 0.5, 0)
+	holder.add_child(cart)
+	var spawner := LevelMonsterSpawner.new()
+	spawner.state_path = NodePath("../LevelState")
+	spawner.cart_path = NodePath("../Cart")
+	spawner.spawn_interval = 999.0
+	holder.add_child(spawner)
+
+	var monster: LevelMonster = spawner._spawn(LevelMonsterSpawner.WANDERER)
+	_expect(monster != null, "应能生成一只丧尸")
+	if monster != null:
+		_expect(monster.kind == LevelMonsterSpawner.WANDERER, "怪种应为游荡丧尸")
+		_expect(monster.damage == 1, "游荡丧尸接触伤害应为 1")
+		_expect(absf(monster.global_position.z - 15.0) < 0.01, "应刷在矿车后方 15 米")
+		_expect(spawner.alive_count() == 1, "存活数应为 1")
+
+	# 受击致死要发 monster_died
+	var died := [0]
+	spawner.monster_died.connect(func(_k: StringName, _killer: Node) -> void: died[0] += 1)
+	if monster != null:
+		monster.take_hit(99, null)
+	_expect(died[0] == 1, "击杀应发 monster_died")
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L06 熔炉事件
+
+func _test_furnace_events() -> void:
+	var furnace := LevelFurnaceEvents.new()
+	add_child(furnace)
+
+	# 8 件垃圾 → 厌食
+	for _i in 8:
+		furnace.notify_sold({"tier": &"junk", "price": 1})
+	_expect(furnace.is_anorexic(), "30 秒内 8 件垃圾应触发厌食")
+	_expect(absf(furnace.multiplier_for({"tier": &"junk", "price": 1}) - 0.8) < 0.001,
+		"厌食期间垃圾应 ×0.8")
+
+	# 投一件矿物提前解除
+	furnace.consume({"tier": &"mineral", "price": 10, "is_natural_mineral": true})
+	_expect(not furnace.is_anorexic(), "投矿物应解除厌食")
+
+	# 4 件 ≥16 → 自助餐，下件天然矿物 +25%
+	for _i in 4:
+		furnace.notify_sold({"tier": &"antique", "price": 20})
+	var buffet := furnace.multiplier_for({"tier": &"mineral", "price": 16, "is_natural_mineral": true})
+	_expect(absf(buffet - 1.25) < 0.001, "自助餐后天然矿物应 ×1.25，实际 %.2f" % buffet)
+
+	furnace.queue_free()
+
+
+# ---------------------------------------------------------------- L06 商人货架
+
+func _test_merchant_shelf() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var shelf: Array = LevelMerchantShelf.generate(3, rng)
+	_expect(shelf.size() == 6, "货架应有 6 个商品位，实际 %d" % shelf.size())
+	var tools := 0
+	var supplies := 0
+	var talents := 0
+	var seen := {}
+	for slot in shelf:
+		match StringName(slot["category"]):
+			&"tool": tools += 1
+			&"supply": supplies += 1
+			&"talent": talents += 1
+		_expect(not seen.has(slot["key"]), "同类不应重复上架: %s" % slot["key"])
+		seen[slot["key"]] = true
+	_expect(tools == 2 and supplies == 2 and talents == 2,
+		"应为 2 工具 + 2 辅助 + 2 天赋，实际 %d/%d/%d" % [tools, supplies, talents])
+	_expect(absf(LevelMerchantShelf.advanced_chance(1) - 0.10) < 0.001, "第 1 层高级档应为 10%")
+
+
+# ---------------------------------------------------------------- L07 事件判定
+
+func _test_event_router() -> void:
+	var router := LevelEventRouter.new()
+	add_child(router)
+	router.horde_chance = 1.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+
+	_expect(not router.try_horde(1, 0.6, true, rng), "第 1 层不应开尸潮")
+	_expect(router.try_horde(2, 0.6, true, rng), "第 2 层过半应能开尸潮")
+	_expect(not router.try_horde(2, 0.6, true, rng), "同一层只判一次")
+	_expect(router.fired_count(18) == 1, "尸潮应记一次")
+
+	router.settle_wallet(true)
+	_expect(absf(router.next_merchant_price_multiplier() - 0.85) < 0.001, "归还钱包应打 85 折")
+
+	router.start_escort(100)
+	var payout := router.deliver_escort(80)
+	_expect(payout == 160, "押运应按实际交付价值 2 倍结算，实际 %d" % payout)
+
+	router.queue_free()
+
+
+# ---------------------------------------------------------------- L04 下潜过渡 + 车尾回收
+
+func _test_descent_and_reclaim() -> void:
+	var packed: PackedScene = load("res://scenes/levels/level_sandbox.tscn")
+	var root: Node = packed.instantiate()
+	add_child(root)
+	for _i in 5:
+		await get_tree().physics_frame
+
+	var state: LevelState = root.get_node("LevelState")
+	var cart: LevelCartController = root.get_node("MineCart")
+	var grid: LevelVoxelGrid = root.get_node("Grid")
+	var track: LevelTrackService = root.get_node("Track")
+
+	# 车尾之后的旧轨可拆，车头前方的不能拆
+	var tail := cart.tail_z()
+	var behind := Vector3i(0, 0, int(ceil(tail)) + 3)
+	track.place_track(behind)
+	_expect(root.reclaim_track(behind), "车尾之后的旧轨应可拆")
+	var ahead := Vector3i(0, 0, int(floor(cart.global_position.z)) - 30)
+	track.place_track(ahead)
+	_expect(not root.reclaim_track(ahead), "车头前方的轨道不应可拆")
+
+	# 推进到 50 格 → 下潜 → 矿车应停在 DESCEND
+	state.advance_to(state.route_origin_z - 60.0)
+	_expect(state.depth == 2, "推进 50 格以上应到第 2 层，实际第 %d 层" % state.depth)
+	_expect(cart.stop_reason == LevelCartController.StopReason.DESCEND,
+		"下潜时矿车应停下，实际 %d" % cart.stop_reason)
+	_expect(cart.current_reason_text() == "等待下潜", "停车文案应为等待下潜")
+
+	# 新层就绪 → 重铺矿道并恢复行驶
+	root.begin_next_floor()
+	_expect(cart.stop_reason == LevelCartController.StopReason.NONE, "新层就绪后应恢复行驶")
+	_expect(grid.cell_count() > 0, "新一层应有矿")
+	_expect(grid.has_block(Vector3i(0, 0, -95)) or grid.cell_count() > 100,
+		"第 2 层应按 100 格生成")
+
+	root.queue_free()
+
+
 # ---------------------------------------------------------------- 装配体（冒烟）
 
 ## 把 level_sandbox.tscn 真的跑起来，检查"生成 → 铺轨 → 矿车被岩块挡住"这条链。
@@ -232,9 +527,12 @@ func _test_sandbox_scene() -> void:
 	var track: LevelTrackService = root.get_node_or_null("Track")
 
 	_expect(grid != null and grid.cell_count() > 0, "沙盒场景应生成矿洞格子")
-	_expect(grid.has_block(Vector3i(0, 0, -1)), "起始空腔前方应有矿体挡住矿车")
+	# 起始空腔长 16 格，矿体从 z=-10 开始
+	_expect(grid.has_block(Vector3i(0, 0, -12)), "矿体段应该被填满")
+	_expect(not grid.has_block(Vector3i(0, 0, -2)), "起始空腔里应该没有方块")
+	_expect(grid.block_size() == Vector3(2, 1, 1), "一格应为 2×1×1 米，实际 %s" % grid.block_size())
 	_expect(track != null and track.track_count() > 0, "开局应铺好起始段的旧轨")
-	_expect(cart != null and cart.global_position.z < 2.9, "矿车应已经往前开")
+	_expect(cart != null and cart.global_position.z < -1.0, "矿车应已经往前开（实际 %.2f）" % (cart.global_position.z if cart else 0.0))
 	_expect(cart != null and cart.stop_reason == LevelCartController.StopReason.ROCK,
 		"矿车应因岩块停下（实际 %d）" % (cart.stop_reason if cart else -1))
 

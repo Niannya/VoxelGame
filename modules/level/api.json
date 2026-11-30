@@ -24,7 +24,8 @@
       "cell_changed": ["Vector3i"],
       "block_damaged": ["Vector3i", "float"],
       "block_broken": ["Vector3i", "StringName", "Array"],
-      "cell_cleared": ["Vector3i"]
+      "cell_cleared": ["Vector3i"],
+      "room_revealed": ["Dictionary"]
     },
     "LevelState": {
       "progress_changed": ["int", "int"],
@@ -61,6 +62,13 @@
         "note": "P04 唯一挖掘入口；power 形如 {stone: 1.0}"
       },
       "raycast_block": {"args": ["Vector3", "Vector3", "float"], "returns": "Dictionary"},
+      "targets_in_front": {
+        "args": ["Vector3", "Vector3", "float"],
+        "returns": "Array[Vector3i]",
+        "note": "P03 取前方最近一片可挖格；reach 单位是米"
+      },
+      "is_breakable": {"args": ["Vector3i"], "returns": "bool", "note": "存在、非边界、且在底板层以上"},
+      "block_size": {"args": [], "returns": "Vector3", "note": "一格多大（米），首测 2×1×1"},
       "is_blocked_at": {"args": ["Vector3", "float", "float", "float", "float"], "returns": "bool"},
       "solid_cells_in": {"args": ["Vector3", "float", "float", "float", "float"], "returns": "Array[Vector3i]"},
       "has_block": {"args": ["Vector3i"], "returns": "bool"},
@@ -86,7 +94,8 @@
     },
     "LevelTrackService": {
       "is_track_ready": {"args": ["Vector3", "float", "float"], "returns": "bool"},
-      "reclaim": {"args": ["Vector3i"], "returns": "bool"}
+      "reclaim": {"args": ["Vector3i"], "returns": "bool"},
+      "is_reclaimable": {"args": ["Vector3i", "float"], "returns": "bool", "note": "车尾已过才可拆"}
     },
     "LevelStabilityService": {
       "value_of": {"args": ["int"], "returns": "float"},
@@ -96,6 +105,15 @@
     "LevelEconomyService": {
       "sell": {"args": ["Array"], "returns": "int"},
       "try_spend": {"args": ["int"], "returns": "bool"}
+    },
+    "LevelRoot": {
+      "place_pillar": {"args": ["Vector3i"], "returns": "bool", "note": "先扣材料再施工；没柱子返回 false"},
+      "rooms": {"args": [], "returns": "Array", "note": "本层房间列表（L02/L07 用）"}
+    },
+    "LevelResourcePouch": {
+      "add_wood": {"args": ["int"], "returns": "void", "note": "拆轨产木走这里，每 3 根自动合成 1 柱"},
+      "take_pillar": {"args": [], "returns": "bool"},
+      "add_pillar": {"args": ["int"], "returns": "void"}
     }
   },
   "enums": {

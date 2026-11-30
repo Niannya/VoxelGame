@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://modules/level/level_root.gd" id="1_root"]
 [ext_resource type="Script" path="res://modules/level/grid/voxel_grid.gd" id="2_grid"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/mining_hud.tscn" id="9_hud"]
 [ext_resource type="Script" path="res://scripts/systems/mining_controller.gd" id="10_mining"]
 [ext_resource type="Resource" path="res://assets/level/level_art_theme.tres" id="11_art"]
+[ext_resource type="Script" path="res://modules/level/economy/resource_pouch.gd" id="12_pouch"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -30,10 +31,10 @@ fog_light_color = Color(0.05, 0.06, 0.09, 1)
 fog_density = 0.011
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_deck"]
-size = Vector3(2.8, 0.5, 3.6)
+size = Vector3(6, 0.5, 9)
 
 [sub_resource type="BoxMesh" id="BoxMesh_deck"]
-size = Vector3(2.8, 0.5, 3.6)
+size = Vector3(6, 0.5, 9)
 
 [node name="LevelSandbox" type="Node3D"]
 script = ExtResource("1_root")
@@ -58,6 +59,9 @@ script = ExtResource("3_renderer")
 grid_path = NodePath("../Grid")
 art = ExtResource("11_art")
 
+[node name="Pouch" type="Node" parent="."]
+script = ExtResource("12_pouch")
+
 [node name="Track" type="Node" parent="."]
 script = ExtResource("5_track")
 grid_path = NodePath("../Grid")
@@ -68,7 +72,7 @@ grid_path = NodePath("../Grid")
 state_path = NodePath("../LevelState")
 
 [node name="MineCart" type="AnimatableBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 script = ExtResource("7_cart")
 grid_path = NodePath("../Grid")
 track_path = NodePath("../Track")
@@ -84,14 +88,20 @@ shape = SubResource("BoxShape3D_deck")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0)
 mesh = SubResource("BoxMesh_deck")
 
-[node name="Player" parent="." instance=ExtResource("8_player")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 3)
+[node name="Player1" parent="." instance=ExtResource("8_player") groups=["player"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.55, 1)
+action_prefix = "p1"
+platform_path = NodePath("../MineCart")
+
+[node name="Player2" parent="." instance=ExtResource("8_player") groups=["player"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.55, 1)
+action_prefix = "p2"
 platform_path = NodePath("../MineCart")
 
 [node name="MiningHUD" parent="." instance=ExtResource("9_hud")]
 
 [node name="Mining" type="Node3D" parent="."]
 script = ExtResource("10_mining")
-camera_path = NodePath("../Player/Camera3D")
+player_paths = [NodePath("../Player1"), NodePath("../Player2")]
 world_path = NodePath("..")
 hud_path = NodePath("../MiningHUD")
