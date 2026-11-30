@@ -61,6 +61,13 @@
         "note": "P04 唯一挖掘入口；power 形如 {stone: 1.0}"
       },
       "raycast_block": {"args": ["Vector3", "Vector3", "float"], "returns": "Dictionary"},
+      "targets_in_front": {
+        "args": ["Vector3", "Vector3", "float"],
+        "returns": "Array[Vector3i]",
+        "note": "P03 取前方最近一片可挖格；reach 单位是米"
+      },
+      "is_breakable": {"args": ["Vector3i"], "returns": "bool", "note": "存在、非边界、且在底板层以上"},
+      "block_size": {"args": [], "returns": "Vector3", "note": "一格多大（米），首测 2×1×1"},
       "is_blocked_at": {"args": ["Vector3", "float", "float", "float", "float"], "returns": "bool"},
       "solid_cells_in": {"args": ["Vector3", "float", "float", "float", "float"], "returns": "Array[Vector3i]"},
       "has_block": {"args": ["Vector3i"], "returns": "bool"},

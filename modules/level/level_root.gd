@@ -44,6 +44,27 @@ func raycast_block(origin: Vector3, dir: Vector3, max_dist: float = 60.0) -> Dic
 	return grid.raycast_block(origin, dir, max_dist)
 
 
+## 兼容：一格多大（米）。玩家侧 mining_controller 用它摆高亮和粒子。
+func block_size() -> Vector3:
+	if grid == null:
+		return Vector3.ONE
+	return grid.block_size()
+
+
+## 兼容：这一格能不能挖。
+func is_breakable(pos: Vector3i) -> bool:
+	if grid == null:
+		return false
+	return grid.is_breakable(pos)
+
+
+## 兼容：朝向取目标（玩家侧按交互键时调它）。
+func targets_in_front(from: Vector3, facing: Vector3, reach: float) -> Array[Vector3i]:
+	if grid == null:
+		return []
+	return grid.targets_in_front(from, facing, reach)
+
+
 ## 兼容：P04 一键破坏单格（旧写法，不带进度）。
 ## 新代码请用 `grid.apply_mining([cell], power, miner)`。
 func break_block(pos: Vector3i) -> bool:

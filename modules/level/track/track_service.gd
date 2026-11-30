@@ -18,11 +18,12 @@ signal track_reclaimed(cell: Vector3i)
 @export var build_delay: float = 0.25
 ## 开局是否给起始空腔铺好旧轨（L03 的"车尾预留可回收旧轨"）。
 @export var seed_initial_route: bool = true
-## 起始空腔的 z 范围（含端点）。
-@export var initial_route_z_min: int = 0
-@export var initial_route_z_max: int = 6
+## 起始空腔的 z 范围（含端点）。要盖住矿车整个车身，否则一开局就报"轨道未就绪"。
+@export var initial_route_z_min: int = -12
+@export var initial_route_z_max: int = 10
 
 var _grid: LevelVoxelGrid
+var _cell_size: Vector3 = Vector3(2.0, 1.0, 1.0)
 var _tracks: Dictionary = {}   # Vector3i -> true
 var _pending: Dictionary = {}  # Vector3i -> 剩余秒数
 
@@ -32,6 +33,7 @@ func _ready() -> void:
 	if _grid == null:
 		push_warning("LevelTrackService: 找不到 grid_path")
 		return
+	_cell_size = _grid.cell_size
 	_grid.cell_cleared.connect(_on_cell_cleared)
 	if seed_initial_route:
 		_seed_initial()
@@ -61,10 +63,10 @@ func place_track(cell: Vector3i) -> void:
 	track_placed.emit(cell)
 
 
-## L04 通行判定：车身覆盖的每一列在 y≈0 都要有轨。
+## L04 通行判定：车身覆盖的每一列在 y≈0 都要有轨。参数是世界坐标/米。
 func is_track_ready(center: Vector3, half_w: float, half_d: float) -> bool:
-	for i in _span(center.x - half_w, center.x + half_w):
-		for k in _span(center.z - half_d, center.z + half_d):
+	for i in _span(0, center.x - half_w, center.x + half_w):
+		for k in _span(2, center.z - half_d, center.z + half_d):
 			if not _tracks.has(Vector3i(i, 0, k)):
 				return false
 	return true
@@ -100,8 +102,9 @@ func _on_cell_cleared(cell: Vector3i) -> void:
 		_pending[cell] = build_delay
 
 
-func _span(a: float, b: float) -> Array[int]:
+func _span(axis: int, a: float, b: float) -> Array[int]:
+	var s: float = _cell_size[axis]
 	var out: Array[int] = []
-	for v in range(floori(a + 0.5), floori(b - 0.0001 + 0.5) + 1):
+	for v in range(floori(a / s + 0.5), floori(b / s - 0.0001 + 0.5) + 1):
 		out.append(v)
 	return out

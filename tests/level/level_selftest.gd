@@ -157,6 +157,8 @@ func _test_cart_reasons() -> void:
 	var grid := LevelVoxelGrid.new()
 	grid.auto_generate = false
 	add_child(grid)
+
+	# 用格心坐标放方块：一格 2×1×1 米，格 (0,0,0) 盖住原点附近
 	grid.set_cell(Vector3i(0, 0, 0), &"stone_a", 1)
 
 	var cart := LevelCartController.new()
@@ -165,6 +167,10 @@ func _test_cart_reasons() -> void:
 	var reason: int = cart._check_ahead(Vector3(0, 0, 0))
 	_expect(reason == LevelCartController.StopReason.ROCK,
 		"前方有方块应报 ROCK，实际 %d" % reason)
+
+	# 车身 6 米宽，格心距原点 2 米处仍会被扫到；挪到 20 米外才真的空
+	reason = cart._check_ahead(Vector3(0, 0, -20))
+	_expect(reason == LevelCartController.StopReason.NONE, "远处空场应可通行")
 
 	grid.clear_cell(Vector3i(0, 0, 0))
 	reason = cart._check_ahead(Vector3(0, 0, 0))
@@ -232,9 +238,12 @@ func _test_sandbox_scene() -> void:
 	var track: LevelTrackService = root.get_node_or_null("Track")
 
 	_expect(grid != null and grid.cell_count() > 0, "沙盒场景应生成矿洞格子")
-	_expect(grid.has_block(Vector3i(0, 0, -1)), "起始空腔前方应有矿体挡住矿车")
+	# 起始空腔长 16 格，矿体从 z=-10 开始
+	_expect(grid.has_block(Vector3i(0, 0, -12)), "矿体段应该被填满")
+	_expect(not grid.has_block(Vector3i(0, 0, -2)), "起始空腔里应该没有方块")
+	_expect(grid.block_size() == Vector3(2, 1, 1), "一格应为 2×1×1 米，实际 %s" % grid.block_size())
 	_expect(track != null and track.track_count() > 0, "开局应铺好起始段的旧轨")
-	_expect(cart != null and cart.global_position.z < 2.9, "矿车应已经往前开")
+	_expect(cart != null and cart.global_position.z < -1.0, "矿车应已经往前开（实际 %.2f）" % (cart.global_position.z if cart else 0.0))
 	_expect(cart != null and cart.stop_reason == LevelCartController.StopReason.ROCK,
 		"矿车应因岩块停下（实际 %d）" % (cart.stop_reason if cart else -1))
 

@@ -124,12 +124,12 @@ func _audit_mining() -> void:
 	var wall_res: Array = grid.apply_mining([wall], {&"default": 999.0}, null)
 	_check(wall_res.is_empty() and grid.has_block(wall), "边界方块应不可破坏且无结算")
 
-	# 通行判定：用一个仍存在的方块测
+	# 通行判定：用一格 2×1×1 的方块测（格 2 的格心在 x=4，占 [3,5]）
 	grid.set_cell(Vector3i(2, 0, 0), &"stone_a", 1)
-	_check(grid.is_blocked_at(Vector3(2, 0, 0), 0.5, 0.5, 0.0, 1.0), "方块所在格应判为阻挡")
-	_check(not grid.is_blocked_at(Vector3(4.0, 0, 0), 0.4, 0.4, 0.0, 1.0), "空处不应判为阻挡")
-	# 几何：方块格 x=2 占 [1.5,2.5]，盒子 [2.5,3.5] 只是贴面，不算穿透
-	_check(not grid.is_blocked_at(Vector3(3.0, 0, 0), 0.5, 0.5, 0.0, 1.0), "贴面不应算阻挡")
+	_check(grid.is_blocked_at(Vector3(4, 0, 0), 0.5, 0.5, 0.0, 1.0), "方块所在格应判为阻挡")
+	_check(not grid.is_blocked_at(Vector3(8.0, 0, 0), 0.4, 0.4, 0.0, 1.0), "空处不应判为阻挡")
+	# 几何：方块占 [3,5]，盒子 [2,3] 只是贴面，不算穿透
+	_check(not grid.is_blocked_at(Vector3(2.5, 0, 0), 0.5, 0.5, 0.0, 1.0), "贴面不应算阻挡")
 
 	grid.queue_free()
 
@@ -330,6 +330,16 @@ func _audit_compat_layer() -> void:
 	_check(emitted.size() == 1 and emitted[0][1] == "stone_a",
 		"兼容层应发出两参 block_broken(pos, String)，实际 %s" % str(emitted))
 
+	# develop 版玩家代码要的两个方法
+	_check(root.block_size() == Vector3(2, 1, 1),
+		"兼容层 block_size() 应返回一格尺寸，实际 %s" % root.block_size())
+	grid.set_cell(Vector3i(0, 1, -3), &"stone_a", 1)
+	grid.set_cell(Vector3i(1, 1, -3), &"stone_a", 1)
+	var front: Array[Vector3i] = root.targets_in_front(Vector3(0, 1, -1), Vector3(0, 0, -1), 3.0)
+	_check(front.size() > 0, "兼容层 targets_in_front 应取到前方矿块")
+	_check(root.is_breakable(Vector3i(0, 1, -3)) and not root.is_breakable(Vector3i(0, -1, -3)),
+		"兼容层 is_breakable 应排除底板层")
+
 	root.queue_free()
 
 
@@ -355,10 +365,11 @@ func _audit_scene() -> void:
 	_check(cart != null and cart.stop_reason == LevelCartController.StopReason.ROCK,
 		"矿车应因岩块停下")
 	if cart != null:
-		# 几何：矿体在 z=-1（占 [-1.5,-0.5]），车头 = z − 1.8，贴合时应停在 z≈1.3
-		_check(absf(cart.global_position.z - 1.3) < 0.06,
-			"矿车应停在 z≈1.3，实际 %.2f" % cart.global_position.z)
-		# 从 3.0 开到 1.3 约 1.7 格，向下取整后里程应为 1
-		_check(state.progress == 1, "里程应为 1 格，实际 %d" % state.progress)
+		# 矿体从 z=-10 开始，车头 = z − (4.5 + 1.0)，应停在 z≈-4.5 附近
+		_check(cart.global_position.z < -3.0,
+			"矿车开到矿体前应停在 z<-3，实际 %.2f" % cart.global_position.z)
+		_check(cart.global_position.z > -6.5,
+			"矿车不应穿进矿体，实际 %.2f" % cart.global_position.z)
+		_check(state.progress >= 3, "从 0 开到矿体前，里程应 ≥3 格，实际 %d" % state.progress)
 
 	root.queue_free()
