@@ -25,6 +25,7 @@ func _ready() -> void:
 	_test_monster_runtime()
 	_test_furnace_events()
 	_test_merchant_shelf()
+	_test_merchant_service()
 	_test_event_router()
 	await _test_descent_and_reclaim()
 	await _test_sandbox_scene()
@@ -442,6 +443,40 @@ func _test_merchant_shelf() -> void:
 	_expect(tools == 2 and supplies == 2 and talents == 2,
 		"应为 2 工具 + 2 辅助 + 2 天赋，实际 %d/%d/%d" % [tools, supplies, talents])
 	_expect(absf(LevelMerchantShelf.advanced_chance(1) - 0.10) < 0.001, "第 1 层高级档应为 10%")
+
+
+# ---------------------------------------------------------------- L06 借料 / 押运
+
+func _test_merchant_service() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var pouch := LevelResourcePouch.new()
+	holder.add_child(pouch)
+	var merchant := LevelMerchantService.new()
+	holder.add_child(merchant)
+
+	# 借料：有柱子或没预警都不该借
+	_expect(not merchant.can_borrow(true, true), "有柱子时不应借料")
+	_expect(not merchant.can_borrow(false, false), "没预警时不应借料")
+	_expect(merchant.can_borrow(false, true), "缺柱 + 预警时可以借")
+
+	_expect(merchant.borrow(pouch), "借料应成功")
+	_expect(pouch.wood == 2, "借料应到账 2 根木头，实际 %d" % pouch.wood)
+	_expect(not merchant.borrow(pouch), "没还清前不能重复借")
+
+	_expect(not merchant.repay(1, pouch), "只还 1 根不算还清")
+	_expect(merchant.repay(1, pouch), "还清应返回 true")
+	_expect(pouch.pillars >= 1, "还清后应给额外补给（成品柱）")
+
+	# 押运：接 100，途中卖 40，交付按剩余 60 ×2
+	merchant.accept_escort(100)
+	merchant.sell_escort(40)
+	_expect(merchant.escort_remaining() == 60, "卖出后剩余应为 60，实际 %d" % merchant.escort_remaining())
+	var payout := merchant.deliver_escort()
+	_expect(payout == 120, "押运应结 120，实际 %d" % payout)
+	_expect(merchant.deliver_escort() == 0, "已交付后不应再结算")
+
+	holder.queue_free()
 
 
 # ---------------------------------------------------------------- L07 事件判定

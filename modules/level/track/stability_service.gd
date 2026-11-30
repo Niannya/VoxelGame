@@ -11,6 +11,8 @@ extends Node
 signal segment_activated(segment: int)
 signal segment_critical(segment: int, value: float)
 signal segment_collapsed(segment: int)
+## 落石清开且已有支撑后解除待处理状态。
+signal segment_repaired(segment: int)
 
 @export var grid_path: NodePath
 @export var state_path: NodePath
@@ -18,6 +20,11 @@ signal segment_collapsed(segment: int)
 @export var segment_length: int = 5
 @export var max_value: float = 100.0
 @export var critical_threshold: float = 30.0
+## 丧尸聚集的额外扣减：段内第 3 只起每只 0.3 点/秒，每段最多 1.8。
+@export var zombie_step_drain: float = 0.3
+@export var zombie_max_drain: float = 1.8
+## 维修后稳定度至少回到这个值。
+@export var repair_value: float = 30.0
 ## 一次坍塌压几格落石。
 @export var debris_per_collapse: int = 6
 
@@ -33,6 +40,7 @@ func _ready() -> void:
 		push_warning("LevelStabilityService: 找不到 grid_path")
 		return
 	_grid.cell_cleared.connect(_on_cell_cleared)
+	_grid.block_broken.connect(_on_block_broken)
 
 
 func segment_of_z(z: float) -> int:
@@ -97,6 +105,9 @@ func _process(delta: float) -> void:
 			continue
 		var depth: int = _depth_now()
 		var drain: float = decay_rate(depth) * coverage_ratio(segment) * delta
+		# 丧尸聚集：段内第 3 只起额外扣，和覆盖比例无关
+		var extra := _zombie_drain(segment)
+		drain += extra * delta
 		if drain <= 0.0:
 			continue
 		s["value"] = maxf(float(s["value"]) - drain, 0.0)
@@ -110,7 +121,47 @@ func _process(delta: float) -> void:
 			segment_collapsed.emit(segment)
 
 
-## 局部坍塌：在本段已挖空的通路里压几格落石，矿车会被挡住（L04 报 DEBRIS）。
+## 段内活着的丧尸带来的额外扣减（第 3 只起每只 0.3，最多 1.8）。
+func _zombie_drain(segment: int) -> float:
+	if not is_inside_tree():
+		return 0.0
+	var z_from := float(segment * maxi(segment_length, 1))
+	var z_to := z_from + float(segment_length)
+	var count := 0
+	for m in get_tree().get_nodes_in_group("crawler"):
+		var node := m as Node3D
+		if node == null:
+			continue
+		var z := node.global_position.z
+		if z >= z_from and z < z_to:
+			count += 1
+	if count <= 2:
+		return 0.0
+	return minf(float(count - 2) * zombie_step_drain, zombie_max_drain)
+
+
+func _on_block_broken(cell: Vector3i, block_id: StringName, _drops: Array) -> void:
+	if block_id == &"debris":
+		_try_repair(segment_of_z(float(cell.z)))
+
+
+## 落石清开 + 该段已有有效支撑 → 解除待处理，稳定度至少回到 repair_value。
+func _try_repair(segment: int) -> void:
+	var s: Dictionary = _segments.get(segment, {})
+	if s.is_empty() or not bool(s.get("collapsed", false)):
+		return
+	if int(s["covered"].size()) == 0:
+		return   # 没支撑不算修好
+	var z_from := segment * maxi(segment_length, 1)
+	for dz in range(0, segment_length):
+		for x in range(-1, 2):
+			for y in range(0, 2):
+				if _grid.block_id_at(Vector3i(x, y, z_from + dz)) == &"debris":
+					return   # 本段还有落石
+	s["collapsed"] = false
+	s["warned"] = false
+	s["value"] = maxf(float(s["value"]), repair_value)
+	segment_repaired.emit(segment)
 func _collapse(segment: int) -> void:
 	if _grid == null:
 		return
