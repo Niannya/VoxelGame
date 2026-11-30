@@ -122,6 +122,21 @@ func generate() -> void:
 	generator.build(self, level_state)
 
 
+## 换层：清空当前层并就地重生成。`origin_z` 是新一层起始空腔的尾端 z。
+## 旧层不做保留（首测），所以调用前请确保已经结算完旧层的东西。
+func regenerate(origin_z: float) -> void:
+	_cells.clear()
+	_rooms.clear()
+	_room_index.clear()
+	_generated = false
+	if generator == null:
+		return
+	generator.z_start = int(round(origin_z))
+	generate()
+	for pos in _cells:
+		cell_changed.emit(pos)
+
+
 # ---------------------------------------------------------------- 写入
 
 ## 生成器 / 测试专用：直接放一格。会发 cell_changed。

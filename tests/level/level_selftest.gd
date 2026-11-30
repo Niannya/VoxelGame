@@ -26,6 +26,7 @@ func _ready() -> void:
 	_test_furnace_events()
 	_test_merchant_shelf()
 	_test_event_router()
+	await _test_descent_and_reclaim()
 	await _test_sandbox_scene()
 
 	if _failures.is_empty():
@@ -455,6 +456,46 @@ func _test_event_router() -> void:
 	_expect(payout == 160, "押运应按实际交付价值 2 倍结算，实际 %d" % payout)
 
 	router.queue_free()
+
+
+# ---------------------------------------------------------------- L04 下潜过渡 + 车尾回收
+
+func _test_descent_and_reclaim() -> void:
+	var packed: PackedScene = load("res://scenes/levels/level_sandbox.tscn")
+	var root: Node = packed.instantiate()
+	add_child(root)
+	for _i in 5:
+		await get_tree().physics_frame
+
+	var state: LevelState = root.get_node("LevelState")
+	var cart: LevelCartController = root.get_node("MineCart")
+	var grid: LevelVoxelGrid = root.get_node("Grid")
+	var track: LevelTrackService = root.get_node("Track")
+
+	# 车尾之后的旧轨可拆，车头前方的不能拆
+	var tail := cart.tail_z()
+	var behind := Vector3i(0, 0, int(ceil(tail)) + 3)
+	track.place_track(behind)
+	_expect(root.reclaim_track(behind), "车尾之后的旧轨应可拆")
+	var ahead := Vector3i(0, 0, int(floor(cart.global_position.z)) - 30)
+	track.place_track(ahead)
+	_expect(not root.reclaim_track(ahead), "车头前方的轨道不应可拆")
+
+	# 推进到 50 格 → 下潜 → 矿车应停在 DESCEND
+	state.advance_to(state.route_origin_z - 60.0)
+	_expect(state.depth == 2, "推进 50 格以上应到第 2 层，实际第 %d 层" % state.depth)
+	_expect(cart.stop_reason == LevelCartController.StopReason.DESCEND,
+		"下潜时矿车应停下，实际 %d" % cart.stop_reason)
+	_expect(cart.current_reason_text() == "等待下潜", "停车文案应为等待下潜")
+
+	# 新层就绪 → 重铺矿道并恢复行驶
+	root.begin_next_floor()
+	_expect(cart.stop_reason == LevelCartController.StopReason.NONE, "新层就绪后应恢复行驶")
+	_expect(grid.cell_count() > 0, "新一层应有矿")
+	_expect(grid.has_block(Vector3i(0, 0, -95)) or grid.cell_count() > 100,
+		"第 2 层应按 100 格生成")
+
+	root.queue_free()
 
 
 # ---------------------------------------------------------------- 装配体（冒烟）

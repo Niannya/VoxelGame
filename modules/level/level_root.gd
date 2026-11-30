@@ -32,6 +32,52 @@ func _ready() -> void:
 	# 拆轨产木 → 材料口袋自动合成柱
 	if track != null and pouch != null:
 		track.wood_gained.connect(pouch.add_wood)
+	# 到推进门槛：矿车停下等下潜
+	if state != null:
+		state.descend_started.connect(_on_descend_started)
+
+
+func _on_descend_started(_from: int, _to: int) -> void:
+	if cart != null:
+		cart.pause_for_descent()
+
+
+## 新一层就绪：围绕矿车重铺矿道并补好旧轨，然后恢复行驶。
+## 首测不保留旧层（换层时整层清空重建）。
+func begin_next_floor() -> void:
+	if grid == null or state == null:
+		return
+	var cart_z := float(state.route_origin_z)
+	if cart != null:
+		cart_z = cart.global_position.z
+	var back := 8.0 if cart == null else cart.deck_half_depth + 2.0
+	var z_start := cart_z + back
+	grid.regenerate(z_start)
+	if track != null:
+		track.seed_route(int(z_start) - 12, int(z_start) + 2)
+	if cart != null:
+		cart.resume_after_descent()
+
+
+## 车尾已经越过、可以拆的旧轨（L03 拆轨产木的入口）。
+func reclaimable_cells() -> Array:
+	var out: Array = []
+	if track == null or cart == null:
+		return out
+	var tail := cart.tail_z()
+	for cell in track.tracked_cells():
+		if track.is_reclaimable(cell, tail):
+			out.append(cell)
+	return out
+
+
+## 拆一格旧轨。车尾没过就不许拆，返回是否成功。
+func reclaim_track(cell: Vector3i) -> bool:
+	if track == null or cart == null:
+		return false
+	if not track.is_reclaimable(cell, cart.tail_z()):
+		return false
+	return track.reclaim(cell)
 
 
 ## 搭一根支撑柱：先扣材料，再施工。返回是否成功。

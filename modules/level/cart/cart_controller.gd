@@ -60,6 +60,28 @@ func blocking_cells() -> Array:
 	return _blocking.duplicate()
 
 
+## 车尾（+Z 一侧）的世界坐标：L03 判断"这格旧轨能不能拆"用它。
+func tail_z() -> float:
+	return global_position.z + deck_half_depth
+
+
+## 下潜过渡：停住，直到新一层就绪。
+func pause_for_descent() -> void:
+	if stop_reason == StopReason.DESCEND:
+		return
+	stop_reason = StopReason.DESCEND
+	_blocking = []
+	cart_blocked.emit(StopReason.DESCEND)
+
+
+## 新一层就绪，恢复行驶。
+func resume_after_descent() -> void:
+	if stop_reason != StopReason.DESCEND:
+		return
+	stop_reason = StopReason.NONE
+	cart_resumed.emit()
+
+
 func current_reason_text() -> String:
 	match stop_reason:
 		StopReason.ROCK:
@@ -76,6 +98,9 @@ func current_reason_text() -> String:
 
 func _physics_process(delta: float) -> void:
 	if _grid == null:
+		return
+	# 下潜过渡期间完全停住，等上层把新一层铺好再恢复
+	if stop_reason == StopReason.DESCEND:
 		return
 
 	var step := speed * delta

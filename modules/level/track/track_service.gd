@@ -100,6 +100,18 @@ func track_count() -> int:
 	return _tracks.size()
 
 
+## 所有已铺轨的格子（L04 车尾回收要遍历）。
+func tracked_cells() -> Array:
+	return _tracks.keys()
+
+
+## 在指定 z 区间补铺旧轨（换层后调用）。
+func seed_route(z_from: int, z_to: int) -> void:
+	for z in range(z_from, z_to + 1):
+		for x in range(-route_half_width_cells, route_half_width_cells + 1):
+			place_track(Vector3i(x, 0, z))
+
+
 func _seed_initial() -> void:
 	for z in range(initial_route_z_min, initial_route_z_max + 1):
 		for x in range(-route_half_width_cells, route_half_width_cells + 1):
