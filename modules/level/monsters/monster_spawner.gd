@@ -1,14 +1,44 @@
-## L05 丧尸刷怪：抽怪逻辑已按需求案实现，追赶 AI 与场景实体还没接。
+## L05 丧尸刷怪：抽怪表 + 运行时（生成、层尾工头保底、尸潮窗口）。
 ##
-## 已实现（纯函数，可单测）：两路独立抽怪、层尾工头保底名额、保底起点。
-## 未实现：丧尸场景预制体、寻路追击、接触伤害、尸潮计时（见 Docs/Dev/关卡缺口清单.md）。
+## 抽怪规则见 L05 §2/§3：两路独立判定、工头不冲抵保底、每个保底名额只触发一次。
+## 实体是 `LevelMonster`（直飘追人、接触扣血、1 秒受击保护）。
+## 尸潮（事件 18）由 L07 调 `start_horde()` 开启，窗口内暂停常规补怪、在场上限 +2。
 ##
-## 给其他模块的约定：P08 只接收 `contact` 事件；击杀结果通过 L07 记录，不要直接改这里的状态。
+## 给其他模块的约定：P08 只接收 `contact` 事件；击杀结果听 `monster_died` 再交给 L07。
 class_name LevelMonsterSpawner
 extends Node
 
 signal spawned(kind: StringName)
+signal monster_died(kind: StringName, killer: Node)
 signal wave_started(count: int)
+signal horde_started(seconds: float)
+signal horde_ended()
+
+## 常规补怪间隔（秒）。
+@export var spawn_interval: float = 8.0
+## 刷在矿车后方多远（米）。
+@export var spawn_behind: float = 15.0
+## 常规在场上限。
+@export var alive_cap: int = 6
+## 尸潮窗口长度（秒）。
+@export var horde_window: float = 15.0
+## 尸潮窗口内的补怪间隔（秒）。
+@export var horde_interval: float = 2.0
+## 尸潮期间在场上限的增量（需求案 +2）。
+@export var horde_cap_bonus: int = 2
+## 自定义丧尸场景；留空则用代码生成的 LevelMonster。
+@export var monster_scene: PackedScene
+
+@export var state_path: NodePath
+@export var cart_path: NodePath
+
+var _state: LevelState
+var _cart: Node3D
+var _rng := RandomNumberGenerator.new()
+var _timer := 0.0
+var _horde_left := 0.0
+var _quota_spawned: Dictionary = {}   # depth -> 已刷工头数
+var _alive: Array = []
 
 ## 四种普通怪的 id（与美术/预制体命名一致）。
 const WANDERER := &"zombie_wanderer"
@@ -89,3 +119,113 @@ static func foreman_quota(depth: int) -> int:
 ## 保底起点（本层已走格数）：本层长度 − 10。
 static func foreman_start_floor_progress(depth: int) -> int:
 	return maxi(0, 50 * depth - 10)
+
+
+# ---------------------------------------------------------------- 运行时
+
+func _ready() -> void:
+	_rng.randomize()
+	_state = get_node_or_null(state_path) as LevelState
+	_cart = get_node_or_null(cart_path) as Node3D
+	_timer = spawn_interval * 0.5
+
+
+func alive_count() -> int:
+	return _alive.size()
+
+
+func start_horde(seconds: float = -1.0) -> void:
+	_horde_left = horde_window if seconds <= 0.0 else seconds
+	_timer = minf(_timer, horde_interval)
+	horde_started.emit(_horde_left)
+
+
+func is_horde_active() -> bool:
+	return _horde_left > 0.0
+
+
+func _process(delta: float) -> void:
+	_cleanup()
+	if _state == null or _cart == null:
+		return
+
+	if _horde_left > 0.0:
+		_horde_left -= delta
+		if _horde_left <= 0.0:
+			_horde_left = 0.0
+			horde_ended.emit()
+
+	_timer -= delta
+	if _timer > 0.0:
+		return
+	_timer = horde_interval if is_horde_active() else spawn_interval
+
+	if is_horde_active():
+		# 尸潮期间暂停常规补怪，只出尸潮群
+		_spawn_group(2)
+		return
+	_spawn_normal()
+	_try_foreman()
+
+
+func _spawn_normal() -> void:
+	if alive_count() >= alive_cap:
+		return
+	var kind := pick_normal(_state.depth, _rng)
+	if kind == &"none":
+		return
+	_spawn(kind)
+
+
+## 层尾工头保底：本层推进到最后 10 格起，按 2×d 的名额逐只放，每个名额只放一次。
+func _try_foreman() -> void:
+	var depth := _state.depth
+	var quota := foreman_quota(depth)
+	var spawned_so_far := int(_quota_spawned.get(depth, 0))
+	if spawned_so_far >= quota:
+		return
+	if _state.floor_progress() < foreman_start_floor_progress(depth):
+		return
+	# 名额用完后，工头可以超过在场上限（需求案：保底不占常规名额）
+	if _spawn(FOREMAN) != null:
+		_quota_spawned[depth] = spawned_so_far + 1
+
+
+func _spawn_group(count: int) -> void:
+	var cap := alive_cap + horde_cap_bonus
+	for _i in count:
+		if alive_count() >= cap:
+			return
+		var kind := pick_normal(_state.depth, _rng)
+		if kind == &"none":
+			kind = WANDERER
+		_spawn(kind)
+
+
+func _spawn(kind: StringName) -> LevelMonster:
+	if _cart == null:
+		return null
+	var monster: LevelMonster
+	if monster_scene != null:
+		monster = monster_scene.instantiate() as LevelMonster
+	if monster == null:
+		monster = LevelMonster.new()
+	monster.configure(kind, _state.depth)
+	monster.add_to_group("crawler")
+	monster.died.connect(func(_m: LevelMonster, killer: Node) -> void: monster_died.emit(kind, killer))
+	add_child(monster)
+	monster.global_position = Vector3(
+		_rng.randf_range(-2.0, 2.0),
+		_cart.global_position.y + 1.0,
+		_cart.global_position.z + spawn_behind)
+	_alive.append(monster)
+	spawned.emit(kind)
+	return monster
+
+
+func _cleanup() -> void:
+	var kept: Array = []
+	for m in _alive:
+		if is_instance_valid(m):
+			kept.append(m)
+	_alive = kept

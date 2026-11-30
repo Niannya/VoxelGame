@@ -18,7 +18,7 @@ extends Node3D
 	&"bedrock": Color(0.16, 0.16, 0.19),
 }
 
-var _hidden := Transform3D(Basis.IDENTITY.scaled(Vector3.ZERO), Vector3(0, -9999, 0))
+var _hidden := Transform3D(Basis.IDENTITY, Vector3(0, -99999, 0))
 
 var _grid: LevelVoxelGrid
 var _solid: Dictionary = {}     # id -> MultiMesh
@@ -132,6 +132,8 @@ func _on_cell_changed(cell: Vector3i) -> void:
 	_display[cell] = {"visible": false, "scale": 0.0, "stage": 0}
 	_damaged.erase(cell)
 	_refresh_cracks()
+	# 兜底：实例变换被驱动忽略时，重建一次保证方块真的消失
+	_queue_rebuild()
 
 
 func _on_block_damaged(cell: Vector3i, ratio: float) -> void:

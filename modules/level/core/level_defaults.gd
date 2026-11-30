@@ -13,6 +13,10 @@ static func block_types() -> Array[LevelBlockType]:
 	out.append(_bt(&"stone_a", "岩石（亮）", &"stone", 1.0, false, &"stone_a"))
 	out.append(_bt(&"stone_b", "岩石（暗）", &"stone", 1.0, false, &"stone_b"))
 	out.append(_bt(&"bedrock", "矿壁边界", &"boundary", 1.0, true, &"bedrock"))
+	# 落石：稳定度归零时压进矿道的那几格，可挖但更硬
+	out.append(_bt(&"debris", "落石", &"debris", 2.0, false, &"debris"))
+	# 幸运方块：挖开会触发 L07 的 11～14 号事件
+	out.append(_bt(&"lucky", "幸运方块", &"stone", 1.0, false, &"lucky"))
 	return out
 
 

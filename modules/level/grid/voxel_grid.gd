@@ -31,6 +31,8 @@ signal block_damaged(cell: Vector3i, ratio: float)
 signal block_broken(cell: Vector3i, block_id: StringName, drops: Array)
 ## 通路清开（L03 铺轨、L04 通行都听这个）。
 signal cell_cleared(cell: Vector3i)
+## 房间入口被完全挖开，房间"显现"（L02 / L07 听这个）。
+signal room_revealed(room: Dictionary)
 
 
 ## 一格的运行期状态。位置是字典的键，所以这里不存坐标。
@@ -38,6 +40,10 @@ class Cell:
 	var id: StringName
 	var progress: float
 	var depth: int
+	## 所属房间 id（不在房间里就是空）。
+	var room_id: StringName = &""
+	## 掉落表覆盖：房间格用自己的表（只掉一种矿），普通格用全局表。
+	var loot: LevelLootTable = null
 
 	func _init(p_id: StringName, p_depth: int) -> void:
 		id = p_id
@@ -61,6 +67,8 @@ var _cells: Dictionary = {}
 var _by_id: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _generated := false
+var _rooms: Array = []            # [{id, type, x_min, x_max, z_min, z_max, loot, entrance, revealed}]
+var _room_index: Dictionary = {}  # room_id -> 上面那个字典
 
 
 func _ready() -> void:
@@ -114,6 +122,21 @@ func generate() -> void:
 	generator.build(self, level_state)
 
 
+## 换层：清空当前层并就地重生成。`origin_z` 是新一层起始空腔的尾端 z。
+## 旧层不做保留（首测），所以调用前请确保已经结算完旧层的东西。
+func regenerate(origin_z: float) -> void:
+	_cells.clear()
+	_rooms.clear()
+	_room_index.clear()
+	_generated = false
+	if generator == null:
+		return
+	generator.z_start = int(round(origin_z))
+	generate()
+	for pos in _cells:
+		cell_changed.emit(pos)
+
+
 # ---------------------------------------------------------------- 写入
 
 ## 生成器 / 测试专用：直接放一格。会发 cell_changed。
@@ -129,6 +152,62 @@ func clear_cell(cell: Vector3i) -> void:
 	if _cells.erase(cell):
 		cell_changed.emit(cell)
 		cell_cleared.emit(cell)
+		_check_rooms()
+
+
+# ---------------------------------------------------------------- 房间（L02）
+
+## 登记一个房间：入口格全部清空时发 `room_revealed`。
+## room 需要 {id, type, x_min, x_max, z_min, z_max}。
+func add_room(room: Dictionary, loot: LevelLootTable) -> void:
+	var info := room.duplicate()
+	info["loot"] = loot
+	info["revealed"] = false
+	info["entrance"] = _entrance_cells(info)
+	_rooms.append(info)
+	_room_index[StringName(info["id"])] = info
+
+
+## 把某一格划进房间（掉落走房间表）。
+func assign_room(cell: Vector3i, room_id: StringName) -> void:
+	var cell_state: Cell = _cells.get(cell)
+	var info: Dictionary = _room_index.get(room_id, {})
+	if cell_state == null or info.is_empty():
+		return
+	cell_state.room_id = room_id
+	cell_state.loot = info["loot"]
+
+
+func rooms() -> Array:
+	return _rooms.duplicate()
+
+
+func room_id_at(cell: Vector3i) -> StringName:
+	var cell_state: Cell = _cells.get(cell)
+	return &"" if cell_state == null else cell_state.room_id
+
+
+## 入口：房间朝 +Z 的那一面（玩家从浅处挖过来）。
+func _entrance_cells(info: Dictionary) -> Array:
+	var out: Array = []
+	for i in range(int(info["x_min"]), int(info["x_max"]) + 1):
+		for j in range(0, probe_height):
+			out.append(Vector3i(i, j, int(info["z_max"]) + 1))
+	return out
+
+
+func _check_rooms() -> void:
+	for info in _rooms:
+		if bool(info["revealed"]):
+			continue
+		var blocked := false
+		for c in info["entrance"]:
+			if _cells.has(c):
+				blocked = true
+				break
+		if not blocked:
+			info["revealed"] = true
+			room_revealed.emit(info)
 
 
 ## P04 挖掘提交。
@@ -162,6 +241,16 @@ func apply_mining(cells: Array, power: Dictionary, miner: Node = null) -> Array:
 	return results
 
 
+## 单格入口，兼容 P04 现有调用（work = 这次挥击作用在这一格上的破岩量）。
+## 返回 {accepted, progress, broken}，形状与 voxel_world.apply_mining_work 一致，
+## 这样 `MiningResolver` 不用改就能接到本模块。
+func apply_mining_work(cell: Vector3i, work: float) -> Dictionary:
+	var results := apply_mining([cell], {&"default": work}, null)
+	if results.is_empty():
+		return {"accepted": false, "progress": progress_ratio(cell), "broken": false}
+	return {"accepted": true, "progress": results[0]["ratio"], "broken": results[0]["destroyed"]}
+
+
 func _power_for(bt: LevelBlockType, power: Dictionary) -> float:
 	if power.has(bt.category):
 		return float(power[bt.category])
@@ -172,8 +261,9 @@ func _power_for(bt: LevelBlockType, power: Dictionary) -> float:
 
 func _destroy(pos: Vector3i, cell: Cell) -> Array:
 	var drops: Array = []
-	if loot_table != null:
-		var entry: LevelLootEntry = loot_table.roll(cell.depth, _rng)
+	var table: LevelLootTable = cell.loot if cell.loot != null else loot_table
+	if table != null:
+		var entry: LevelLootEntry = table.roll(cell.depth, _rng)
 		if entry != null:
 			drops.append({
 				"item_id": entry.item_id,
@@ -187,6 +277,7 @@ func _destroy(pos: Vector3i, cell: Cell) -> Array:
 	_cells.erase(pos)
 	cell_changed.emit(pos)
 	cell_cleared.emit(pos)
+	_check_rooms()
 	block_broken.emit(pos, block_id, drops)
 	return drops
 

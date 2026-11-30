@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://modules/level/level_root.gd" id="1_root"]
 [ext_resource type="Script" path="res://modules/level/grid/voxel_grid.gd" id="2_grid"]
@@ -11,6 +11,9 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/mining_hud.tscn" id="9_hud"]
 [ext_resource type="Script" path="res://scripts/systems/mining_controller.gd" id="10_mining"]
 [ext_resource type="Resource" path="res://assets/level/level_art_theme.tres" id="11_art"]
+[ext_resource type="Script" path="res://modules/level/dev/sandbox_controls.gd" id="13_controls"]
+[ext_resource type="Script" path="res://modules/level/track/track_view.gd" id="14_trackview"]
+[ext_resource type="Script" path="res://modules/level/economy/resource_pouch.gd" id="12_pouch"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -58,6 +61,9 @@ script = ExtResource("3_renderer")
 grid_path = NodePath("../Grid")
 art = ExtResource("11_art")
 
+[node name="Pouch" type="Node" parent="."]
+script = ExtResource("12_pouch")
+
 [node name="Track" type="Node" parent="."]
 script = ExtResource("5_track")
 grid_path = NodePath("../Grid")
@@ -84,6 +90,12 @@ shape = SubResource("BoxShape3D_deck")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0)
 mesh = SubResource("BoxMesh_deck")
 
+[node name="Camera3D" type="Camera3D" parent="MineCart"]
+transform = Transform3D(0.11719077, -0.8135076, 0.5696242, 0, 0.57357645, 0.81915206, -0.9931094, -0.095997065, 0.06721787, 6.023795, 8.304053, 0.60421586)
+current = true
+fov = 50.0
+near = 0.1
+far = 200.0
 [node name="Player1" parent="." instance=ExtResource("8_player") groups=["player"]]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.55, 1)
 action_prefix = "p1"
@@ -101,3 +113,14 @@ script = ExtResource("10_mining")
 player_paths = [NodePath("../Player1"), NodePath("../Player2")]
 world_path = NodePath("..")
 hud_path = NodePath("../MiningHUD")
+
+[node name="TrackView" type="Node3D" parent="."]
+script = ExtResource("14_trackview")
+grid_path = NodePath("../Grid")
+track_path = NodePath("../Track")
+stability_path = NodePath("../Stability")
+
+[node name="Sandbox" type="Node" parent="."]
+script = ExtResource("13_controls")
+root_path = NodePath("..")
+player_paths = [NodePath("../Player1"), NodePath("../Player2")]
