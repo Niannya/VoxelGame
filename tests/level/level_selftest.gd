@@ -19,6 +19,9 @@ func _ready() -> void:
 	_test_cart_reasons()
 	_test_spawner()
 	_test_economy()
+	_test_floor_and_rooms()
+	_test_reclaim_and_pillar()
+	_test_collapse_debris()
 	await _test_sandbox_scene()
 
 	if _failures.is_empty():
@@ -217,6 +220,128 @@ func _test_economy() -> void:
 	_expect(eco.coins == 26, "扣钱失败不应改余额")
 	_expect(eco.try_spend(26) and eco.coins == 0, "足额扣钱后应归零")
 	eco.queue_free()
+
+
+# ---------------------------------------------------------------- L02 长矿道 + 房间
+
+func _test_floor_and_rooms() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var state := LevelState.new()
+	state.name = "LevelState"
+	holder.add_child(state)
+	var grid := LevelVoxelGrid.new()
+	grid.name = "Grid"
+	holder.add_child(grid)   # _ready 会用默认生成器生成第 1 层
+
+	# 第 1 层长度 = 50 格：z 从 6 一直到 -43
+	_expect(grid.has_block(Vector3i(0, 0, -43)), "第 1 层应铺到 z=-43（50 格）")
+	_expect(not grid.has_block(Vector3i(0, 0, -44)), "第 1 层不应超过 50 格")
+
+	# 房间
+	var rooms: Array = grid.rooms()
+	_expect(rooms.size() == 2, "第 1 层应预留 2 个房间，实际 %d" % rooms.size())
+	if rooms.is_empty():
+		holder.queue_free()
+		return
+
+	var room: Dictionary = rooms[0]
+	_expect(int(room["x_max"]) - int(room["x_min"]) + 1 == 9, "房间应为 9 格宽")
+	var inside := Vector3i(int(room["x_min"]) + 1, 1, int(room["z_max"]))
+	_expect(grid.has_block(inside), "房间内部应该填满矿")
+	_expect(grid.room_id_at(inside) == StringName(room["id"]), "房间格应带 room_id")
+
+	# 入口封死，挖开后才算显现
+	var revealed := [0]
+	grid.room_revealed.connect(func(_r: Dictionary) -> void: revealed[0] += 1)
+	for i in range(int(room["x_min"]), int(room["x_max"]) + 1):
+		for j in range(0, 3):
+			grid.clear_cell(Vector3i(i, j, int(room["z_max"]) + 1))
+	_expect(revealed[0] >= 1, "入口挖空后应发 room_revealed")
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L03 拆轨产木 → 合成柱
+
+func _test_reclaim_and_pillar() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var grid := LevelVoxelGrid.new()
+	grid.name = "Grid"
+	grid.auto_generate = false
+	holder.add_child(grid)
+
+	var track := LevelTrackService.new()
+	track.name = "Track"
+	track.grid_path = NodePath("../Grid")
+	track.build_delay = 0.0
+	track.seed_initial_route = false
+	holder.add_child(track)
+
+	var pouch := LevelResourcePouch.new()
+	holder.add_child(pouch)
+	track.wood_gained.connect(pouch.add_wood)
+
+	grid.set_cell(Vector3i(0, 0, 0), &"stone_a", 1)
+	grid.apply_mining([Vector3i(0, 0, 0)], {&"default": 9.0}, null)
+	_expect(track.track_count() == 1, "清岩后应铺 1 格轨道")
+
+	# 拆 2 格轨道 = 4 根木头 = 1 根柱 + 1 根余料
+	grid.set_cell(Vector3i(0, 0, -1), &"stone_a", 1)
+	grid.apply_mining([Vector3i(0, 0, -1)], {&"default": 9.0}, null)
+	track.reclaim(Vector3i(0, 0, 0))
+	track.reclaim(Vector3i(0, 0, -1))
+	_expect(pouch.wood == 1, "拆 2 格后应剩 1 根木头，实际 %d" % pouch.wood)
+	_expect(pouch.pillars == 1, "3 木应自动合成 1 根柱，实际 %d" % pouch.pillars)
+	_expect(pouch.take_pillar(), "应能取出成品柱")
+	_expect(not pouch.take_pillar(), "柱子用完后不能再取")
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L03 坍塌 → 落石挡路
+
+func _test_collapse_debris() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var grid := LevelVoxelGrid.new()
+	grid.name = "Grid"
+	grid.auto_generate = false
+	holder.add_child(grid)
+
+	var stability := LevelStabilityService.new()
+	stability.name = "Stability"
+	stability.grid_path = NodePath("../Grid")
+	holder.add_child(stability)
+
+	# 在 0 段清开一格 → 激活该段；然后强制跑到坍塌
+	grid.set_cell(Vector3i(0, 0, 0), &"stone_a", 1)
+	grid.apply_mining([Vector3i(0, 0, 0)], {&"default": 9.0}, null)
+	_expect(stability.is_active(0), "清开主路格应激活 0 段")
+
+	var collapsed := [0]
+	stability.segment_collapsed.connect(func(_s: int) -> void: collapsed[0] += 1)
+	stability._process(100.0)
+	_expect(collapsed[0] == 1, "稳定度归零应发 segment_collapsed")
+
+	# 坍塌应在通路里压出落石
+	var debris := 0
+	for c in grid.cell_positions():
+		if grid.block_id_at(c) == &"debris":
+			debris += 1
+	_expect(debris > 0, "坍塌后应压出落石，实际 %d 格" % debris)
+
+	# 矿车遇到落石应报 DEBRIS，而不是 ROCK
+	var cart := LevelCartController.new()
+	cart._grid = grid
+	cart.require_track = false
+	var reason: int = cart._check_ahead(Vector3(0, 0, 2))
+	_expect(reason == LevelCartController.StopReason.DEBRIS,
+		"落石挡路应报 DEBRIS，实际 %d" % reason)
+	cart.free()
+
+	holder.queue_free()
 
 
 # ---------------------------------------------------------------- 装配体（冒烟）

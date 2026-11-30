@@ -10,6 +10,11 @@ extends Node
 
 signal track_placed(cell: Vector3i)
 signal track_reclaimed(cell: Vector3i)
+## 拆轨产木（L03）：每格 2 根，交给材料口袋自动合成柱。
+signal wood_gained(amount: int)
+
+## 每拆一格轨道产出的木头数。
+@export var wood_per_cell: int = 2
 
 @export var grid_path: NodePath
 ## 主路半宽（格）：只有 |x| <= 该值的格子算"矿车线路"。
@@ -72,13 +77,23 @@ func is_track_ready(center: Vector3, half_w: float, half_d: float) -> bool:
 	return true
 
 
-## 车尾整个通过后才能拆；返回是否成功。
+## 车尾整个通过后才能拆；返回是否成功。成功时产出木头。
 func reclaim(cell: Vector3i) -> bool:
 	if not _tracks.has(cell):
 		return false
 	_tracks.erase(cell)
 	track_reclaimed.emit(cell)
+	if wood_per_cell > 0:
+		wood_gained.emit(wood_per_cell)
 	return true
+
+
+## 某格现在能不能拆（车尾已过、且还没拆过）。
+func is_reclaimable(cell: Vector3i, cart_back_z: float) -> bool:
+	if not _tracks.has(cell):
+		return false
+	# 车尾（+Z 一侧）必须已经越过这一格
+	return cart_back_z < float(cell.z) * _cell_size.z
 
 
 func track_count() -> int:

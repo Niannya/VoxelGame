@@ -23,11 +23,29 @@ signal block_broken(pos: Vector3i, key: String)
 @onready var track: LevelTrackService = get_node_or_null("Track") as LevelTrackService
 @onready var stability: LevelStabilityService = get_node_or_null("Stability") as LevelStabilityService
 @onready var cart: LevelCartController = get_node_or_null("MineCart") as LevelCartController
+@onready var pouch: LevelResourcePouch = get_node_or_null("Pouch") as LevelResourcePouch
 
 
 func _ready() -> void:
 	if grid != null:
 		grid.block_broken.connect(_on_grid_block_broken)
+	# 拆轨产木 → 材料口袋自动合成柱
+	if track != null and pouch != null:
+		track.wood_gained.connect(pouch.add_wood)
+
+
+## 搭一根支撑柱：先扣材料，再施工。返回是否成功。
+func place_pillar(cell: Vector3i) -> bool:
+	if pouch == null or stability == null:
+		return false
+	if not pouch.take_pillar():
+		return false
+	return stability.add_pillar(cell)
+
+
+## 本层的房间列表（L02 / L07 用）。
+func rooms() -> Array:
+	return [] if grid == null else grid.rooms()
 
 
 func _on_grid_block_broken(cell: Vector3i, block_id: StringName, _drops: Array) -> void:

@@ -103,7 +103,13 @@ func _check_ahead(next: Vector3) -> StopReason:
 	var solid := _grid.solid_cells_in(next, deck_half_width, deck_half_depth + stop_gap,
 		next.y - body_below, next.y + clearance_height)
 	if not solid.is_empty():
-		return StopReason.ROCK
+		# 全是落石 = 坍塌堵路；混着岩块就按未清岩报
+		var only_debris := true
+		for c in solid:
+			if _grid.block_id_at(c) != &"debris":
+				only_debris = false
+				break
+		return StopReason.DEBRIS if only_debris else StopReason.ROCK
 
 	if require_track and _track != null:
 		if not _track.is_track_ready(next, deck_half_width, deck_half_depth):

@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://modules/level/level_root.gd" id="1_root"]
 [ext_resource type="Script" path="res://modules/level/grid/voxel_grid.gd" id="2_grid"]
@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/mining_hud.tscn" id="9_hud"]
 [ext_resource type="Script" path="res://scripts/systems/mining_controller.gd" id="10_mining"]
 [ext_resource type="Resource" path="res://assets/level/level_art_theme.tres" id="11_art"]
+[ext_resource type="Script" path="res://modules/level/economy/resource_pouch.gd" id="12_pouch"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -57,6 +58,9 @@ script = ExtResource("2_grid")
 script = ExtResource("3_renderer")
 grid_path = NodePath("../Grid")
 art = ExtResource("11_art")
+
+[node name="Pouch" type="Node" parent="."]
+script = ExtResource("12_pouch")
 
 [node name="Track" type="Node" parent="."]
 script = ExtResource("5_track")
