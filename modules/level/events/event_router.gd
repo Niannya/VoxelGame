@@ -37,6 +37,10 @@ const EVENT_NAMES := {
 var _state: Dictionary = {}
 ## 每个事件本局触发过的次数（用于"每层最多一次""每个名额只触发一次"）。
 var _fired: Dictionary = {}
+## 尸潮每层只判一次。
+var _horde_done: Dictionary = {}
+## 尸潮概率（需求案 25%）。
+@export var horde_chance: float = 0.25
 
 
 func trigger(event_id: int, payload: Dictionary = {}) -> bool:
@@ -46,6 +50,75 @@ func trigger(event_id: int, payload: Dictionary = {}) -> bool:
 	_fired[event_id] = int(_fired.get(event_id, 0)) + 1
 	event_triggered.emit(event_id, payload)
 	return true
+
+
+# ---------------------------------------------------------------- 具体判定（L05/L06 落地的部分）
+
+## 尸潮（18）：第 2 层起、本层过半、还没进最后 10 格、且后方有连通出生点，25% 一次。
+## 返回是否开启；同一层只判一次。
+func try_horde(depth: int, floor_ratio: float, has_spawn_point: bool,
+		rng: RandomNumberGenerator) -> bool:
+	if depth < 2 or depth in _horde_done:
+		return false
+	if floor_ratio < 0.5 or floor_ratio >= 0.8:
+		return false
+	if not has_spawn_point:
+		return false
+	_horde_done[depth] = true
+	if rng.randf() >= horde_chance:
+		return false
+	trigger(18, {"depth": depth})
+	return true
+
+
+## 熔炉事件 → 5 厌食 / 6 自助餐 / 15 点菜。
+func on_furnace_event(kind: StringName) -> void:
+	match kind:
+		&"anorexia":
+			trigger(5)
+		&"buffet":
+			trigger(6)
+		&"order":
+			trigger(15, {"order": get_state("order_key", &"")})
+		&"frenzy":
+			trigger(15)   # 收购热潮是天赋，按同一入口记一次
+
+
+## 挖开房间 → 16 矿物房；交付房走 4。
+func on_room_revealed(room: Dictionary) -> void:
+	trigger(16, {"room": room})
+
+
+## 钱包事件（1）：归还 → 下次交易打折且好货概率提升；私吞 → 涨价、好货率下降。
+func settle_wallet(returned: bool) -> void:
+	set_state("wallet_returned", returned)
+	if returned:
+		trigger(1, {"choice": "return"})
+	else:
+		trigger(1, {"choice": "keep"})
+
+
+## 下次相遇的成交价修正（1.0 = 原价）。
+func next_merchant_price_multiplier() -> float:
+	if get_state("wallet_returned", null) == null:
+		return 1.0
+	return 0.85 if bool(get_state("wallet_returned")) else 1.1
+
+
+## 押运（4）：接单记下货物与价值，交付按实际价值的 2 倍结算。
+func start_escort(value: int) -> void:
+	set_state("escort_value", value)
+	set_state("escort_active", true)
+	trigger(4, {"phase": "accept", "value": value})
+
+
+func deliver_escort(delivered_value: int) -> int:
+	if not bool(get_state("escort_active", false)):
+		return 0
+	set_state("escort_active", false)
+	var payout := delivered_value * 2
+	trigger(4, {"phase": "deliver", "payout": payout})
+	return payout
 
 
 func fired_count(event_id: int) -> int:

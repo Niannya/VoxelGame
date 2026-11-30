@@ -22,6 +22,10 @@ func _ready() -> void:
 	_test_floor_and_rooms()
 	_test_reclaim_and_pillar()
 	_test_collapse_debris()
+	_test_monster_runtime()
+	_test_furnace_events()
+	_test_merchant_shelf()
+	_test_event_router()
 	await _test_sandbox_scene()
 
 	if _failures.is_empty():
@@ -342,6 +346,115 @@ func _test_collapse_debris() -> void:
 	cart.free()
 
 	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L05 丧尸运行时
+
+func _test_monster_runtime() -> void:
+	var holder := Node3D.new()
+	add_child(holder)
+	var state := LevelState.new()
+	state.name = "LevelState"
+	holder.add_child(state)
+	var cart := Node3D.new()
+	cart.name = "Cart"
+	cart.position = Vector3(0, 0.5, 0)
+	holder.add_child(cart)
+	var spawner := LevelMonsterSpawner.new()
+	spawner.state_path = NodePath("../LevelState")
+	spawner.cart_path = NodePath("../Cart")
+	spawner.spawn_interval = 999.0
+	holder.add_child(spawner)
+
+	var monster: LevelMonster = spawner._spawn(LevelMonsterSpawner.WANDERER)
+	_expect(monster != null, "应能生成一只丧尸")
+	if monster != null:
+		_expect(monster.kind == LevelMonsterSpawner.WANDERER, "怪种应为游荡丧尸")
+		_expect(monster.damage == 1, "游荡丧尸接触伤害应为 1")
+		_expect(absf(monster.global_position.z - 15.0) < 0.01, "应刷在矿车后方 15 米")
+		_expect(spawner.alive_count() == 1, "存活数应为 1")
+
+	# 受击致死要发 monster_died
+	var died := [0]
+	spawner.monster_died.connect(func(_k: StringName, _killer: Node) -> void: died[0] += 1)
+	if monster != null:
+		monster.take_hit(99, null)
+	_expect(died[0] == 1, "击杀应发 monster_died")
+
+	holder.queue_free()
+
+
+# ---------------------------------------------------------------- L06 熔炉事件
+
+func _test_furnace_events() -> void:
+	var furnace := LevelFurnaceEvents.new()
+	add_child(furnace)
+
+	# 8 件垃圾 → 厌食
+	for _i in 8:
+		furnace.notify_sold({"tier": &"junk", "price": 1})
+	_expect(furnace.is_anorexic(), "30 秒内 8 件垃圾应触发厌食")
+	_expect(absf(furnace.multiplier_for({"tier": &"junk", "price": 1}) - 0.8) < 0.001,
+		"厌食期间垃圾应 ×0.8")
+
+	# 投一件矿物提前解除
+	furnace.consume({"tier": &"mineral", "price": 10, "is_natural_mineral": true})
+	_expect(not furnace.is_anorexic(), "投矿物应解除厌食")
+
+	# 4 件 ≥16 → 自助餐，下件天然矿物 +25%
+	for _i in 4:
+		furnace.notify_sold({"tier": &"antique", "price": 20})
+	var buffet := furnace.multiplier_for({"tier": &"mineral", "price": 16, "is_natural_mineral": true})
+	_expect(absf(buffet - 1.25) < 0.001, "自助餐后天然矿物应 ×1.25，实际 %.2f" % buffet)
+
+	furnace.queue_free()
+
+
+# ---------------------------------------------------------------- L06 商人货架
+
+func _test_merchant_shelf() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var shelf: Array = LevelMerchantShelf.generate(3, rng)
+	_expect(shelf.size() == 6, "货架应有 6 个商品位，实际 %d" % shelf.size())
+	var tools := 0
+	var supplies := 0
+	var talents := 0
+	var seen := {}
+	for slot in shelf:
+		match StringName(slot["category"]):
+			&"tool": tools += 1
+			&"supply": supplies += 1
+			&"talent": talents += 1
+		_expect(not seen.has(slot["key"]), "同类不应重复上架: %s" % slot["key"])
+		seen[slot["key"]] = true
+	_expect(tools == 2 and supplies == 2 and talents == 2,
+		"应为 2 工具 + 2 辅助 + 2 天赋，实际 %d/%d/%d" % [tools, supplies, talents])
+	_expect(absf(LevelMerchantShelf.advanced_chance(1) - 0.10) < 0.001, "第 1 层高级档应为 10%")
+
+
+# ---------------------------------------------------------------- L07 事件判定
+
+func _test_event_router() -> void:
+	var router := LevelEventRouter.new()
+	add_child(router)
+	router.horde_chance = 1.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+
+	_expect(not router.try_horde(1, 0.6, true, rng), "第 1 层不应开尸潮")
+	_expect(router.try_horde(2, 0.6, true, rng), "第 2 层过半应能开尸潮")
+	_expect(not router.try_horde(2, 0.6, true, rng), "同一层只判一次")
+	_expect(router.fired_count(18) == 1, "尸潮应记一次")
+
+	router.settle_wallet(true)
+	_expect(absf(router.next_merchant_price_multiplier() - 0.85) < 0.001, "归还钱包应打 85 折")
+
+	router.start_escort(100)
+	var payout := router.deliver_escort(80)
+	_expect(payout == 160, "押运应按实际交付价值 2 倍结算，实际 %d" % payout)
+
+	router.queue_free()
 
 
 # ---------------------------------------------------------------- 装配体（冒烟）
