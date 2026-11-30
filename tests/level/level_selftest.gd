@@ -465,6 +465,14 @@ func _test_event_router() -> void:
 	var payout := router.deliver_escort(80)
 	_expect(payout == 160, "押运应按实际交付价值 2 倍结算，实际 %d" % payout)
 
+	# 幸运方块：材料不足时只可能出 11（补给车）或 14（补给箱）
+	var lucky_rng := RandomNumberGenerator.new()
+	lucky_rng.seed = 11
+	var lucky_id := router.roll_lucky({"low_materials": true}, lucky_rng)
+	_expect(lucky_id == 11 or lucky_id == 14,
+		"材料不足时只应出 11/14，实际 %d" % lucky_id)
+	_expect(router.fired_count(lucky_id) == 1, "幸运方块事件应记一次")
+
 	router.queue_free()
 
 

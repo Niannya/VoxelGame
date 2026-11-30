@@ -71,6 +71,24 @@ func try_horde(depth: int, floor_ratio: float, has_spawn_point: bool,
 	return true
 
 
+## 幸运方块（11–14）：按当前条件筛候选，等概率抽一个。
+## context 由调用方给：low_materials / colleague_down / market_nearby。
+## 14「全队请签收」无条件可出，所以候选池永远不空。
+func roll_lucky(context: Dictionary, rng: RandomNumberGenerator) -> int:
+	var pool: Array = []
+	if bool(context.get("low_materials", false)):
+		pool.append(11)
+	if bool(context.get("colleague_down", false)):
+		pool.append(12)
+	if bool(context.get("market_nearby", false)):
+		pool.append(13)
+	pool.append(14)
+
+	var id: int = pool[rng.randi_range(0, pool.size() - 1)]
+	trigger(id, context)
+	return id
+
+
 ## 熔炉事件 → 5 厌食 / 6 自助餐 / 15 点菜。
 func on_furnace_event(kind: StringName) -> void:
 	match kind:

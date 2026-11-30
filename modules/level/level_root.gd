@@ -25,8 +25,18 @@ signal block_broken(pos: Vector3i, key: String)
 @onready var cart: LevelCartController = get_node_or_null("MineCart") as LevelCartController
 @onready var pouch: LevelResourcePouch = get_node_or_null("Pouch") as LevelResourcePouch
 
+## 事件路由：场景里没放就自己建一个，保证幸运方块/房间事件能发出去。
+var router: LevelEventRouter
+var _rng := RandomNumberGenerator.new()
+
 
 func _ready() -> void:
+	_rng.randomize()
+	router = get_node_or_null("Router") as LevelEventRouter
+	if router == null:
+		router = LevelEventRouter.new()
+		router.name = "Router"
+		add_child(router)
 	if grid != null:
 		grid.block_broken.connect(_on_grid_block_broken)
 	# 拆轨产木 → 材料口袋自动合成柱
@@ -40,6 +50,54 @@ func _ready() -> void:
 func _on_descend_started(_from: int, _to: int) -> void:
 	if cart != null:
 		cart.pause_for_descent()
+
+
+# ---------------------------------------------------------------- L07 幸运方块
+
+## 幸运方块被挖开：按条件抽 11~14，并结算本模块能结算的效果。
+## 12（安全帽免伤）属于 P08，这里只发事件，不扣血逻辑由玩家侧接。
+func resolve_lucky(cell: Vector3i) -> int:
+	if router == null:
+		return 0
+	var context := {
+		"low_materials": pouch == null or (pouch.wood + pouch.pillars * 3) < 6,
+		"colleague_down": _any_player_down(),
+		"market_nearby": false,
+	}
+	var id := router.roll_lucky(context, _rng)
+	match id:
+		11:
+			# 补给车：给一包材料
+			if pouch != null:
+				pouch.add_wood(6)
+		13:
+			# 商人摊：箱子挡住一格轨道
+			_block_route_with_crate(cell)
+		14:
+			# 全队请签收：一包工程材料
+			if pouch != null:
+				pouch.add_wood(9)
+		_:
+			pass
+	return id
+
+
+func _any_player_down() -> bool:
+	for p in get_tree().get_nodes_in_group("player"):
+		if p.is_down:
+			return true
+	return false
+
+
+## 在给定格前方压一格货箱（用落石表现），挡矿车一格。
+func _block_route_with_crate(near: Vector3i) -> void:
+	if grid == null:
+		return
+	for dz in range(2, 6):
+		var cell := Vector3i(0, 0, near.z - dz)
+		if not grid.has_block(cell):
+			grid.set_cell(cell, &"debris", 1)
+			return
 
 
 ## 新一层就绪：围绕矿车重铺矿道并补好旧轨，然后恢复行驶。
@@ -96,6 +154,8 @@ func rooms() -> Array:
 
 func _on_grid_block_broken(cell: Vector3i, block_id: StringName, _drops: Array) -> void:
 	block_broken.emit(cell, String(block_id))
+	if block_id == &"lucky":
+		resolve_lucky(cell)
 
 
 # ---------------------------------------------------------------- 兼容层（给 P03/P04）

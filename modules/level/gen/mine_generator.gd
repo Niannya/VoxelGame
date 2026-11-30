@@ -27,6 +27,8 @@ extends Resource
 
 ## 每层预留几个随机房间。
 @export var rooms_per_floor: int = 2
+## 每层撒几个幸运方块。
+@export var lucky_blocks_per_floor: int = 2
 ## 房间半宽（格）：4 => 9 格宽 = 18 米。
 @export var room_half_width: int = 4
 ## 房间深度（格，沿 z）。
@@ -94,6 +96,25 @@ func build(grid: LevelVoxelGrid, state: LevelState) -> void:
 	for i in range(-hw - 1, hw + 2):
 		for j in range(-2, backdrop_top):
 			_put(grid, state, Vector3i(i, j, z_start + 1))
+
+	_scatter_lucky(grid, state, hw, h, z_lo, chamber_end)
+
+
+## 撒幸运方块：从已填的矿里随机挑几格换成 lucky（挖开触发 L07 的 11~14）。
+func _scatter_lucky(grid: LevelVoxelGrid, state: LevelState, hw: int, h: int,
+		z_lo: int, chamber_end: int) -> void:
+	var left := lucky_blocks_per_floor
+	var guard := 0
+	while left > 0 and guard < 400:
+		guard += 1
+		var k := _rng.randi_range(z_lo, chamber_end - 1)
+		var i := _rng.randi_range(-hw, near_edge_cell)
+		var j := _rng.randi_range(0, h - 1)
+		var pos := Vector3i(i, j, k)
+		var id := grid.block_id_at(pos)
+		if id == &"stone_a" or id == &"stone_b":
+			grid.set_cell(pos, &"lucky", _depth_for(state, k))
+			left -= 1
 
 
 ## 规划本层房间：沿主矿道等距放几个，避开起始空腔和层尾。
