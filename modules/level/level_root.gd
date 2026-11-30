@@ -129,6 +129,20 @@ func targets_in_front(from: Vector3, facing: Vector3, reach: float) -> Array[Vec
 	return grid.targets_in_front(from, facing, reach)
 
 
+## 兼容：单格挖掘进度（P04 的 MiningResolver 目前调的是 voxel_world 的同名方法）。
+func apply_mining_work(cell: Vector3i, work: float) -> Dictionary:
+	if grid == null:
+		return {"accepted": false, "progress": 0.0, "broken": false}
+	return grid.apply_mining_work(cell, work)
+
+
+## 兼容：读某格当前挖掘进度。
+func mining_progress(cell: Vector3i) -> float:
+	if grid == null:
+		return 0.0
+	return grid.progress_ratio(cell)
+
+
 ## 兼容：P04 一键破坏单格（旧写法，不带进度）。
 ## 新代码请用 `grid.apply_mining([cell], power, miner)`。
 func break_block(pos: Vector3i) -> bool:

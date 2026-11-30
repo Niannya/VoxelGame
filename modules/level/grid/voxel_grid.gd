@@ -241,6 +241,16 @@ func apply_mining(cells: Array, power: Dictionary, miner: Node = null) -> Array:
 	return results
 
 
+## 单格入口，兼容 P04 现有调用（work = 这次挥击作用在这一格上的破岩量）。
+## 返回 {accepted, progress, broken}，形状与 voxel_world.apply_mining_work 一致，
+## 这样 `MiningResolver` 不用改就能接到本模块。
+func apply_mining_work(cell: Vector3i, work: float) -> Dictionary:
+	var results := apply_mining([cell], {&"default": work}, null)
+	if results.is_empty():
+		return {"accepted": false, "progress": progress_ratio(cell), "broken": false}
+	return {"accepted": true, "progress": results[0]["ratio"], "broken": results[0]["destroyed"]}
+
+
 func _power_for(bt: LevelBlockType, power: Dictionary) -> float:
 	if power.has(bt.category):
 		return float(power[bt.category])

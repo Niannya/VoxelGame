@@ -112,6 +112,16 @@ func _test_mining() -> void:
 	var again: Array = grid.apply_mining([cell], power, null)
 	_expect(again.is_empty(), "空格再挖不应有结果")
 
+	# 兼容 P04 的单格入口：返回形状应与 voxel_world.apply_mining_work 一致
+	var c2 := Vector3i(3, 0, 0)
+	grid.set_cell(c2, &"stone_a", 1)
+	var half: Dictionary = grid.apply_mining_work(c2, 0.3)
+	_expect(bool(half["accepted"]) and not bool(half["broken"]), "0.3 的 work 不应挖穿")
+	_expect(absf(float(half["progress"]) - 0.3) < 0.01,
+		"进度应为 0.3，实际 %.2f" % float(half["progress"]))
+	var full: Dictionary = grid.apply_mining_work(c2, 0.8)
+	_expect(bool(full["broken"]), "补满后应挖穿")
+
 	# 多格一挥：逐格独立结算
 	var cell_a := Vector3i(1, 0, 0)
 	var cell_b := Vector3i(2, 0, 0)
