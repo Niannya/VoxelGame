@@ -52,6 +52,9 @@ Renderer    <--信号---------- Grid          （只读订阅）
 
 ## 4. 关键约定
 
+- **尺度只有一个来源**：`Grid.cell_size`，首测 `Vector3(2, 1, 1)` 米（一格 = 一个矿块）。
+  任何新代码都不要假设"1 格 = 1 米"；世界坐标 ↔ 格下标的换算只允许在 `voxel_grid.gd` 里做，
+  其他文件要格尺寸就调 `grid.block_size()`。
 - **掉落只从 `block_broken` 信号拿**，别自己调 `loot_table.roll()`，否则以后加价/事件会漏。
 - **里程只由 Cart 通过 `LevelState.advance_to()` 上报**，别的模块不要自己算进度。
 - **停车原因用 `LevelCartController.StopReason`**，新增原因要同步 `Docs/Dev/关卡接口契约.md`。

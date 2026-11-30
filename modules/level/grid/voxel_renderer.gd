@@ -9,8 +9,8 @@ extends Node3D
 @export var grid_path: NodePath
 ## 美术主题，留空则全部用程序占位。
 @export var art: LevelArtTheme = null
-## 方块尺寸（1 格 = 1.0）。
-@export var block_size: float = 1.0
+## 一格的世界尺寸（米）。留空/未同步时从 Grid 的 cell_size 读取。
+@export var cell_size: Vector3 = Vector3(2.0, 1.0, 1.0)
 ## 没填美术时用的兜底颜色，按方块 id 取。
 @export var fallback_colors: Dictionary = {
 	&"stone_a": Color(0.335, 0.330, 0.355),
@@ -41,6 +41,8 @@ func _ready() -> void:
 	if _grid == null:
 		push_warning("LevelVoxelRenderer: 找不到 grid_path")
 		return
+	# 尺度只有一个来源：网格
+	cell_size = _grid.cell_size
 	_grid.cell_changed.connect(_on_cell_changed)
 	_grid.block_damaged.connect(_on_block_damaged)
 	_grid.block_broken.connect(_on_block_broken)
@@ -155,7 +157,7 @@ func _on_block_damaged(cell: Vector3i, ratio: float) -> void:
 		return
 	var shrink := 1.0 - 0.06 * float(stage)
 	mm.set_instance_transform(slot["index"],
-		Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * shrink), _cell_center(cell)))
+		Transform3D(Basis.IDENTITY.scaled(cell_size * shrink), _cell_center(cell)))
 	_display[cell] = {"visible": true, "scale": shrink, "stage": stage}
 
 
@@ -221,7 +223,7 @@ func _mesh_for(id: StringName) -> Mesh:
 	if art != null and art.block_meshes.has(id) and art.block_meshes[id] != null:
 		return art.block_meshes[id]
 	var box := BoxMesh.new()
-	box.size = Vector3(block_size, block_size, block_size)
+	box.size = cell_size
 	box.material = _material_for(id)
 	return box
 
@@ -247,11 +249,11 @@ func _theme_material(id: StringName) -> Material:
 
 
 func _cell_center(cell: Vector3i) -> Vector3:
-	return Vector3(cell) * block_size
+	return Vector3(cell) * cell_size
 
 
 func _transform_for(cell: Vector3i) -> Transform3D:
-	return Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * block_size), _cell_center(cell))
+	return Transform3D(Basis.IDENTITY.scaled(cell_size), _cell_center(cell))
 
 
 func _report_missing_art() -> void:

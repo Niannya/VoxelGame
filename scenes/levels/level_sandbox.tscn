@@ -30,10 +30,10 @@ fog_light_color = Color(0.05, 0.06, 0.09, 1)
 fog_density = 0.011
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_deck"]
-size = Vector3(2.8, 0.5, 3.6)
+size = Vector3(6, 0.5, 9)
 
 [sub_resource type="BoxMesh" id="BoxMesh_deck"]
-size = Vector3(2.8, 0.5, 3.6)
+size = Vector3(6, 0.5, 9)
 
 [node name="LevelSandbox" type="Node3D"]
 script = ExtResource("1_root")
@@ -68,7 +68,7 @@ grid_path = NodePath("../Grid")
 state_path = NodePath("../LevelState")
 
 [node name="MineCart" type="AnimatableBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 script = ExtResource("7_cart")
 grid_path = NodePath("../Grid")
 track_path = NodePath("../Track")
@@ -84,14 +84,20 @@ shape = SubResource("BoxShape3D_deck")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0)
 mesh = SubResource("BoxMesh_deck")
 
-[node name="Player" parent="." instance=ExtResource("8_player")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 3)
+[node name="Player1" parent="." instance=ExtResource("8_player") groups=["player"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.55, 1)
+action_prefix = "p1"
+platform_path = NodePath("../MineCart")
+
+[node name="Player2" parent="." instance=ExtResource("8_player") groups=["player"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.55, 1)
+action_prefix = "p2"
 platform_path = NodePath("../MineCart")
 
 [node name="MiningHUD" parent="." instance=ExtResource("9_hud")]
 
 [node name="Mining" type="Node3D" parent="."]
 script = ExtResource("10_mining")
-camera_path = NodePath("../Player/Camera3D")
+player_paths = [NodePath("../Player1"), NodePath("../Player2")]
 world_path = NodePath("..")
 hud_path = NodePath("../MiningHUD")
