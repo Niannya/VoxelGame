@@ -1,9 +1,42 @@
-[gd_resource type="Resource" script_class="LevelArtTheme" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="LevelArtTheme" load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://modules/level/art/level_art_theme.gd" id="1_theme"]
+[ext_resource type="Texture2D" path="res://assets/ui/backgrounds/cave_bg.jpg" id="2_cave"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_stone_a"]
+albedo_color = Color(0.46, 0.38, 0.31, 1)
+roughness = 0.95
+metallic = 0.03
+
+[sub_resource type="StandardMaterial3D" id="Mat_stone_b"]
+albedo_color = Color(0.33, 0.28, 0.24, 1)
+roughness = 0.95
+metallic = 0.03
+
+[sub_resource type="StandardMaterial3D" id="Mat_bedrock"]
+albedo_texture = ExtResource("2_cave")
+uv1_scale = Vector3(1.5, 4, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="Mat_lucky"]
+albedo_color = Color(1, 0.84, 0.3, 1)
+roughness = 0.4
+emission_enabled = true
+emission = Color(1, 0.76, 0.22, 1)
+emission_energy_multiplier = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Mat_debris"]
+albedo_color = Color(0.24, 0.22, 0.2, 1)
+roughness = 1.0
 
 [resource]
 script = ExtResource("1_theme")
 block_meshes = {}
-block_materials = {}
+block_materials = {
+&"stone_a": SubResource("Mat_stone_a"),
+&"stone_b": SubResource("Mat_stone_b"),
+&"bedrock": SubResource("Mat_bedrock"),
+&"lucky": SubResource("Mat_lucky"),
+&"debris": SubResource("Mat_debris")
+}
 crack_meshes = []

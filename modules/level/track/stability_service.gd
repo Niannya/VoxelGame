@@ -13,6 +13,8 @@ signal segment_critical(segment: int, value: float)
 signal segment_collapsed(segment: int)
 ## 落石清开且已有支撑后解除待处理状态。
 signal segment_repaired(segment: int)
+## 搭好一根柱子（表现层据此画柱子）。
+signal pillar_placed(cell: Vector3i)
 
 @export var grid_path: NodePath
 @export var state_path: NodePath
@@ -85,6 +87,7 @@ func add_pillar(cell: Vector3i) -> bool:
 		return false
 	s["value"] = minf(float(s["value"]) + 20.0, max_value + 20.0 * float(s["pillars"] + 1))
 	s["pillars"] = int(s["pillars"]) + 1
+	pillar_placed.emit(cell)
 	return true
 
 
